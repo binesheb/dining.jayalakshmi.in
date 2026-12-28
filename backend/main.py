@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from uuid import UUID
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, StrictBool
 import psycopg
@@ -13,6 +13,9 @@ app = FastAPI()
 def migrate_reset():
     with db() as conn:
         conn.execute('CREATE TABLE IF NOT EXISTS counter_resets (meal_date date PRIMARY KEY, reset_at timestamptz NOT NULL)')
+        conn.execute('CREATE TABLE IF NOT EXISTS reset_events (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, meal_date date NOT NULL, created_at timestamptz NOT NULL)')
+        conn.execute('CREATE INDEX IF NOT EXISTS reset_events_date_time ON reset_events(meal_date,created_at DESC)')
+        conn.execute('CREATE INDEX IF NOT EXISTS submissions_date_time ON submissions(meal_date,created_at DESC)')
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
@@ -66,4 +69,29 @@ def reset_counts(request: Request):
     with db() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(482016)")
         conn.execute("INSERT INTO counter_resets(meal_date,reset_at) VALUES (%s,clock_timestamp()) ON CONFLICT(meal_date) DO UPDATE SET reset_at=EXCLUDED.reset_at",(today(),))
+        conn.execute("INSERT INTO reset_events(meal_date,created_at) SELECT meal_date,reset_at FROM counter_resets WHERE meal_date=%s",(today(),))
     return {"reset":True}
+
+@app.get("/api/timeline")
+def timeline(limit: int = Query(20, ge=1, le=200)):
+    date=today()
+    with db() as conn:
+        rows=conn.execute("""
+            SELECT event_id,kind,created_at,breakfast,lunch,evening_snacks,dinner
+            FROM (
+                SELECT 'meal:' || id::text AS event_id,'meal' AS kind,created_at,breakfast,lunch,evening_snacks,dinner
+                FROM submissions WHERE meal_date=%s
+                UNION ALL
+                SELECT 'reset:' || id::text,'reset',created_at,false,false,false,false
+                FROM reset_events WHERE meal_date=%s
+                UNION ALL
+                SELECT 'reset:legacy','reset',reset_at,false,false,false,false
+                FROM counter_resets c WHERE meal_date=%s AND NOT EXISTS
+                    (SELECT 1 FROM reset_events e WHERE e.meal_date=c.meal_date AND e.created_at=c.reset_at)
+            ) events ORDER BY created_at DESC,event_id DESC LIMIT %s
+        """,(date,date,date,limit+1)).fetchall()
+    return {"date":str(date),"has_more":len(rows)>limit,"events":[
+        {"id":r[0],"kind":r[1],"time":r[2].astimezone(ZoneInfo("Asia/Kolkata")).isoformat(),
+         "meals":[name for name,selected in zip(("Breakfast","Lunch","Evening Snacks","Dinner"),r[3:]) if selected]}
+        for r in rows[:limit]]}
+
