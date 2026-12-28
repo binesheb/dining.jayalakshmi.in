@@ -56,3 +56,7 @@ def counts(x_api_key: str = Header(default="")):
 @app.get("/",response_class=HTMLResponse)
 def index():
     return Path("/app/website/index.html").read_text()
+
+@app.get("/kiosk", response_class=HTMLResponse)
+def kiosk():
+    return HTMLResponse(Path("/app/website/kiosk.html").read_text(), headers={"Cache-Control":"no-store"})
