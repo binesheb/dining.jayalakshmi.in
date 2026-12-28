@@ -45,8 +45,8 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::warning::Persistent signing key not configured; debug artifact is test only"
-            exit 0
+            echo "::error::Persistent signing key not configured"
+            exit 1
           fi
           export KEYSTORE_PATH="$RUNNER_TEMP/dining.jks"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
