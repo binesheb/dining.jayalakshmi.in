@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, date as Date
 from zoneinfo import ZoneInfo
 from uuid import UUID
 from fastapi import FastAPI, HTTPException, Request, Query
@@ -48,8 +48,10 @@ def submit(s: Submission):
     return {"recorded":True}
 
 @app.get("/api/counts")
-def counts():
-    date=today()
+def counts(day: Date | None = None):
+    date=day or today()
+    if date>today():
+        raise HTTPException(422,'Future dates are not available')
     with db() as conn:
         row=conn.execute("SELECT count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner),count(*) FROM submissions WHERE meal_date=%s AND created_at > COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s), '-infinity'::timestamptz)",(date,date)).fetchone()
     return dict(zip(("breakfast","lunch","evening_snacks","dinner","submissions"),row)) | {"date":str(date)}
@@ -73,8 +75,10 @@ def reset_counts(request: Request):
     return {"reset":True}
 
 @app.get("/api/timeline")
-def timeline(limit: int = Query(20, ge=1, le=200)):
-    date=today()
+def timeline(limit: int = Query(20, ge=1, le=200), day: Date | None = None):
+    date=day or today()
+    if date>today():
+        raise HTTPException(422,'Future dates are not available')
     with db() as conn:
         rows=conn.execute("""
             SELECT event_id,kind,created_at,breakfast,lunch,evening_snacks,dinner
