@@ -1,0 +1,51 @@
+name: Android APK
+on:
+  push:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Compile debug for verification
+        run: gradle -p android assembleDebug
+      - name: Upload test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dining-debug-test-only
+          path: android/app/build/outputs/apk/debug/*.apk
+      - name: Build permanently signed APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::Persistent signing key not configured; debug artifact is test only"
+            exit 0
+          fi
+          export KEYSTORE_PATH="$RUNNER_TEMP/dining.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          gradle -p android assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/dining.apk
+          sha256sum dist/dining.apk > dist/dining.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dining-signed-candidate
+          path: dist/
+          if-no-files-found: ignore
