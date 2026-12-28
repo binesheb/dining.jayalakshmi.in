@@ -99,3 +99,7 @@ def timeline(limit: int = Query(20, ge=1, le=200), day: Date | None = None):
          "meals":[name for name,selected in zip(("Breakfast","Lunch","Evening Snacks","Dinner"),r[3:]) if selected]}
         for r in rows[:limit]]}
 
+
+@app.get("/vendor", response_class=HTMLResponse)
+def vendor():
+    return HTMLResponse(Path("/app/website/vendor.html").read_text(), headers={"Cache-Control":"no-store"})
