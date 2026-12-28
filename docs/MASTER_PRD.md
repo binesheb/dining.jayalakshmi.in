@@ -1,0 +1,40 @@
+# JSPL-JFMS-PRD-001 v1.0 — Approved master requirements
+Jayalakshmi Dining; dining.jayalakshmi.in. External bulk catering, four meals daily, all employees eligible, advance forecasts adjusted before vendor cut-off, shared touchscreen, final ESSL AiFace identification.
+## Requirements
+001 Multi-showroom, hostel, department, vendor and device configuration; independent schedules, rates and buffers.
+002 HRONE employee master, status, shift, hostel and identity mapping.
+003 Breakfast, lunch, evening snacks, dinner; configurable eligibility and timings.
+004 Standing preferences, recurring and temporary changes.
+005 Forecast from shifts, attendance, leave, weekly off, hostel, preferences, guests and history.
+006 Separate forecast, confirmed, ordered, delivered and consumed quantities; avoid double deductions.
+007 Versioned orders, acknowledgement, dispatch, delivery, reconciliation and amendments.
+008 Accessible multilingual touchscreen, automatic logout.
+009 Today, tomorrow, regular, locked, offline and maintenance modes.
+010 AiFace final production identification; SDK/ADMS/eBioServer protocol subject to hardware validation.
+011 Registered device roles; food events isolated from payroll.
+012 Unique event IDs, employee/device mapping, freshness and replay validation; no biometric templates in application database.
+013 Identification and collection target within two seconds; configurable 20-second timeout; authorized fallback.
+014 Dedicated serving terminal, unique meal collection, unplanned meals recorded without automatic denial.
+015 Guests, visitors, new joiners and audited manual overrides.
+016 Vendor contracts, rates, taxes and food safety documents.
+017 Isolated vendor portal, acknowledgements, dispatch and invoices.
+018 Configurable order notifications; verify delivery integrations.
+019 Delivery quantity, time, quality, acceptance and evidence.
+020 Measure discarded food separately from surplus, shortages and redistribution, preferably by weight.
+021 Contract-based costing.
+022 Invoice reconciliation against accepted delivery and amendments, not consumption unless contracted.
+023 Corporate and showroom dashboards.
+024 Daily, meal, vendor, cost, wastage, device, forecast and audit reports; CSV/Excel/PDF.
+025 Local statistical forecasting then ML; no automated denial of food.
+026 Scoped RBAC for management, HR, food coordinator, operator, finance, vendor, employee, auditor and IT.
+027 FastAPI, PostgreSQL, React/TypeScript, PWA, SQLite edge, WebSocket, worker, Docker, TLS, OpenAPI, Alembic.
+028 Relational entities for all operational records and audit.
+029 Offline edge cache and idempotent sync; flag cross-site conflicts.
+030 TLS, MFA, authorization, secret management, replay/CSRF/XSS protection, audit, encrypted backups, privacy and fallback.
+031 Targets: 25+ sites, 10,000+ employees, 40,000+ meals/day, 100 concurrent kiosks, API p95 <500ms, 99.9% availability, 72h offline, RPO 15min, RTO 2h, Asia/Kolkata.
+032 Install/update/uninstall/backup/restore/health/diagnostics/edge scripts; configurable ports, data-preserving updates.
+033 Maintain PRDs, architecture, roadmap, schema, API, security, test, deployment and release documentation.
+## Production gates
+Verify all four meals, employee sync, forecasting, preferences, order calculations and cutoffs, physical AiFace identification and correct kiosk session, collection deduplication, payroll isolation, offline sync, vendor isolation, billing, security, recovery, performance, pilot, privacy and deployment. No production claim until all pass.
+## Dependencies
+Physical AiFace protocol, HRONE APIs, vendor contract rules, retention and pilot require verification. Initial sites COK, PVM, TVM, CLT, MLR, TCR. Final deployment follows JSPL infrastructure standard.
