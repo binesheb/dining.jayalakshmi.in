@@ -2,8 +2,21 @@
 set -Eeuo pipefail
 domain=dining.jayalakshmi.in
 port=3006
-root="${MAILCOW_DIR:-/mnt/storage/appdata/mailcow}"
+root="${MAILCOW_DIR:-}"
+if [[ -z "$root" ]]; then
+ mapfile -t ids < <(docker ps --filter label=com.docker.compose.service=nginx-mailcow --format '{{.ID}}')
+ if (( ${#ids[@]} == 1 )); then
+  root="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${ids[0]}")"
+ elif (( ${#ids[@]} > 1 )); then
+  echo "Multiple Mailcow installations detected; specify MAILCOW_DIR"; exit 1
+ fi
+ if [[ ! -f "$root/mailcow.conf" ]]; then
+  mapfile -t configs < <(find /mnt/storage/appdata /opt /srv -maxdepth 5 -type f -name mailcow.conf 2>/dev/null || true)
+  if (( ${#configs[@]} == 1 )); then root="$(dirname "${configs[0]}")"; else echo "Cannot uniquely locate Mailcow; specify MAILCOW_DIR"; exit 1; fi
+ fi
+fi
 [[ -f "$root/mailcow.conf" ]] || { echo "Mailcow configuration not found: $root"; exit 1; }
+echo "Mailcow installation: $root"
 cd "$root"
 command -v python3 >/dev/null
 getent ahostsv4 "$domain" >/dev/null || { echo "DNS A record missing for $domain"; exit 1; }
