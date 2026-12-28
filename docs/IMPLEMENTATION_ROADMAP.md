@@ -21,3 +21,6 @@ All milestones pending verification. Only v0.0.1 authorized.
 |0.8.0|Local AI forecasting|
 |0.9.0|Security, load, recovery and pilot|
 |1.0.0|Full master PRD acceptance|
+
+## ARC-001 — approved architecture revision
+Supersedes conflicting native UI requirements: responsive server-hosted /kiosk is the canonical meal selection UI, / is dashboard. Android is a lightweight HTTPS WebView wrapper with immersive mode, keep-awake, reconnect and secure native APK updater. Web changes deploy through manage.sh update without APK replacement. Preserve pending UUID submissions across reloads; reload only when idle. Authenticated live events target one second. PWA support and managed lock-task provisioning are required before claiming those capabilities. Retain existing package identity, persistent signing, Docker/PostgreSQL and later hardware integration. Scope remains v0.0.1.
