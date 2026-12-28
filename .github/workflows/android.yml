@@ -13,11 +13,11 @@ jobs:
           - flavor: kiosk
             task: Kiosk
             asset: dining
-            tag: v0.0.2
+            tag: v0.0.3
           - flavor: vendor
             task: Vendor
             asset: dining-vendor
-            tag: vendor-v0.0.2
+            tag: vendor-v0.0.3
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +66,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/${{ matrix.flavor }}/release/app-${{ matrix.flavor }}-release.apk
           mkdir -p dist
           cp android/app/build/outputs/apk/${{ matrix.flavor }}/release/app-${{ matrix.flavor }}-release.apk dist/${{ matrix.asset }}.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/${{ matrix.asset }}.apk | grep -F "versionCode='2'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/${{ matrix.asset }}.apk | grep -F "versionCode='3'"
           (cd dist && sha256sum ${{ matrix.asset }}.apk > ${{ matrix.asset }}.apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
@@ -82,4 +82,4 @@ jobs:
             echo "Release already exists; refusing to replace published APK"
             exit 0
           fi
-          gh release create ${{ matrix.tag }} dist/${{ matrix.asset }}.apk dist/${{ matrix.asset }}.apk.sha256 --target "$GITHUB_SHA" --title "Jayalakshmi Dining ${{ matrix.tag }}" --notes "Branded launcher icon update. Existing web functionality and signing identity preserved."
+          gh release create ${{ matrix.tag }} dist/${{ matrix.asset }}.apk dist/${{ matrix.asset }}.apk.sha256 --target "$GITHUB_SHA" --title "Jayalakshmi Dining ${{ matrix.tag }}" --notes "Mandatory in-app update gate. Existing signing identity preserved."
