@@ -38,3 +38,6 @@ Jayalakshmi Dining; dining.jayalakshmi.in. External bulk catering, four meals da
 Verify all four meals, employee sync, forecasting, preferences, order calculations and cutoffs, physical AiFace identification and correct kiosk session, collection deduplication, payroll isolation, offline sync, vendor isolation, billing, security, recovery, performance, pilot, privacy and deployment. No production claim until all pass.
 ## Dependencies
 Physical AiFace protocol, HRONE APIs, vendor contract rules, retention and pilot require verification. Initial sites COK, PVM, TVM, CLT, MLR, TCR. Final deployment follows JSPL infrastructure standard.
+
+## ARC-001 — approved architecture revision
+Supersedes conflicting native UI requirements: responsive server-hosted /kiosk is the canonical meal selection UI, / is dashboard. Android is a lightweight HTTPS WebView wrapper with immersive mode, keep-awake, reconnect and secure native APK updater. Web changes deploy through manage.sh update without APK replacement. Preserve pending UUID submissions across reloads; reload only when idle. Authenticated live events target one second. PWA support and managed lock-task provisioning are required before claiming those capabilities. Retain existing package identity, persistent signing, Docker/PostgreSQL and later hardware integration. Scope remains v0.0.1.
