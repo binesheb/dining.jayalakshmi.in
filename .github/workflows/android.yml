@@ -13,8 +13,8 @@ jobs:
           - flavor: employee
             task: Employee
             asset: dining-employee
-            tag: employee-v0.0.2
-            code: 2
+            tag: employee-v0.0.3
+            code: 3
           - flavor: kiosk
             task: Kiosk
             asset: dining

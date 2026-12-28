@@ -6,7 +6,7 @@ android {
  flavorDimensions 'audience'
  productFlavors {
   kiosk { dimension 'audience'; manifestPlaceholders = [appLabel: 'Jayalakshmi Dining', homePath: '/kiosk'] }
-  employee { dimension 'audience'; applicationIdSuffix '.employee'; versionCode 2; versionName '0.0.2'; manifestPlaceholders = [appLabel: 'Jayalakshmi Dining Employee', homePath: '/kiosk'] }
+  employee { dimension 'audience'; applicationIdSuffix '.employee'; versionCode 3; versionName '0.0.3'; manifestPlaceholders = [appLabel: 'Jayalakshmi Dining Employee', homePath: '/kiosk'] }
   vendor { dimension 'audience'; applicationIdSuffix '.vendor'; manifestPlaceholders = [appLabel: 'Jayalakshmi Dining Vendor', homePath: '/vendor'] }
  }
  signingConfigs { release { if (System.getenv('KEYSTORE_PATH')) { storeFile file(System.getenv('KEYSTORE_PATH')); storePassword System.getenv('KEYSTORE_PASSWORD'); keyAlias System.getenv('KEY_ALIAS'); keyPassword System.getenv('KEY_PASSWORD') } } }

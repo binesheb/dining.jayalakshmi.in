@@ -54,3 +54,6 @@ Add one additional Android APK by reusing the existing kiosk interface, branding
 
 ### DIN-001 correction — employee v0.0.2
 Reuse `/kiosk` directly; enforce daily lock in employee APK via native SharedPreferences after recorded server response. No server deployment required for this APK. Prior employee endpoint is not required. Device verification pending.
+
+### DIN-001 updater correction (employee v0.0.3)
+Close and fsync the APK session output stream before committing PackageInstaller session; log installation exceptions. Existing signed releases remain immutable. Build and physical update verification pending.
