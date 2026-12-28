@@ -31,12 +31,12 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
       - name: Compile debug for verification
-        run: gradle -p android assembleDebug
+        run: gradle -p android assembleVendorDebug
       - name: Upload test build
         uses: actions/upload-artifact@v4
         with:
-          name: dining-debug-test-only
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: dining-vendor-debug-test-only
+          path: android/app/build/outputs/apk/vendor/debug/*.apk
       - name: Build permanently signed APK
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -51,23 +51,24 @@ jobs:
           export KEYSTORE_PATH="$RUNNER_TEMP/dining.jks"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
-          gradle -p android assembleRelease
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk
+          gradle -p android assembleVendorRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/vendor/release/app-vendor-release.apk
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/dining.apk
-          sha256sum dist/dining.apk > dist/dining.apk.sha256
+          cp android/app/build/outputs/apk/vendor/release/app-vendor-release.apk dist/dining-vendor.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/dining-vendor.apk | grep -F "package: name='in.jayalakshmi.dining.vendor'"
+          (cd dist && sha256sum dining-vendor.apk > dining-vendor.apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: dining-signed-candidate
+          name: dining-vendor-signed-candidate
           path: dist/
           if-no-files-found: ignore
       - name: Publish initial signed release
-        if: github.ref == 'refs/heads/main' && hashFiles('dist/dining.apk') != ''
+        if: github.ref == 'refs/heads/main' && hashFiles('dist/dining-vendor.apk') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.0.1 >/dev/null 2>&1; then
+          if gh release view vendor-v0.0.1 >/dev/null 2>&1; then
             echo "Release already exists; refusing to replace published APK"
             exit 0
           fi
-          gh release create v0.0.1 dist/dining.apk dist/dining.apk.sha256 --target "$GITHUB_SHA" --title "Jayalakshmi Dining v0.0.1" --notes "Initial kiosk-only Android wrapper. Opens /kiosk directly. Showroom login and native updater are deferred."
+          gh release create vendor-v0.0.1 dist/dining-vendor.apk dist/dining-vendor.apk.sha256 --target "$GITHUB_SHA" --title "Jayalakshmi Dining Vendor v0.0.1" --notes "Initial vendor Android wrapper. Opens /vendor directly. Separate application ID; existing kiosk release unchanged. Login and native updater deferred."
