@@ -131,3 +131,9 @@ def save_menu(menu: DailyMenu, request: Request, day: Date | None = None):
             breakfast=EXCLUDED.breakfast,lunch=EXCLUDED.lunch,evening_snacks=EXCLUDED.evening_snacks,
             dinner=EXCLUDED.dinner,updated_at=clock_timestamp()""",(date,*values))
     return {"date":str(date),"menu":dict(zip(MENU_FIELDS,values))}
+
+
+@app.get("/assets/design-system.css")
+def design_system():
+    from fastapi.responses import FileResponse
+    return FileResponse("/app/website/design-system.css", media_type="text/css", headers={"Cache-Control":"no-cache"})
