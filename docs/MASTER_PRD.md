@@ -44,3 +44,10 @@ Supersedes conflicting native UI requirements: responsive server-hosted /kiosk i
 
 ## UI-001 v1.0 — approved
 Responsive shared kiosk and dashboard, neutral canvas, large meal cards, explicit selection and submission states, live counts and totals. v0.0.1 intentionally anonymous: no login or API key required for either interface or API. Supersedes prior authentication requirements for this milestone only; restrict access at network perimeter until authentication milestone. UUID idempotency retained. One-second polling is initial synchronization; SSE remains pending.
+
+## DIN-001 — Approved employee APK variant (2026-12-28)
+Add one additional Android APK by reusing the existing kiosk interface, branding, meal selection, server API and signed self-updater. Package `in.jayalakshmi.dining.employee`, asset `dining-employee.apk`, initial version `0.0.1`, release tag `employee-v0.0.1`. No login, database schema changes, UI redesign or unrelated features. Existing kiosk and vendor behavior must remain unchanged.
+- Permit one successful submission per installation per Asia/Kolkata calendar day. Persist the last successful submission date locally only after server acknowledgement; retain across app closure, restart and normal APK updates.
+- Disable repeat submissions while a request is in flight; retain the original pending UUID on failure or uncertain acknowledgement and retry idempotently. After success, lock meal submission and display “You have already submitted your meal requirements for today.” Unlock automatically on the next IST calendar day, including when the app remains open.
+- Local-only restriction is intentional: clearing app data, reinstalling, changing device time or using another device may bypass it. This is not employee identity enforcement and does not replace later authenticated duplicate prevention.
+- Acceptance: verify first submission, duplicate blocking, restart/update persistence, midnight rollover, failed/ambiguous request retry, kiosk/vendor regression, signed employee APK and independent updater release. Publish only after build verification; document remaining device tests. Implementation and release pending.
