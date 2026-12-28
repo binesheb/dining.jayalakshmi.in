@@ -2,13 +2,17 @@ import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from uuid import UUID
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, StrictBool
 import psycopg
 from pathlib import Path
 
 app = FastAPI()
+@app.on_event('startup')
+def migrate_reset():
+    with db() as conn:
+        conn.execute('CREATE TABLE IF NOT EXISTS counter_resets (meal_date date PRIMARY KEY, reset_at timestamptz NOT NULL)')
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
@@ -33,7 +37,8 @@ def submit(s: Submission):
     if not any(values[1:]):
         raise HTTPException(422,"Select at least one meal")
     with db() as conn:
-        conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO NOTHING",(s.id,today(),*values))
+        conn.execute('SELECT pg_advisory_xact_lock(482016)')
+        conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(id) DO NOTHING",(s.id,today(),*values))
         row=conn.execute("SELECT device_id,breakfast,lunch,evening_snacks,dinner FROM submissions WHERE id=%s",(s.id,)).fetchone()
         if row != values:
             raise HTTPException(409,"Submission ID conflict")
@@ -43,7 +48,7 @@ def submit(s: Submission):
 def counts():
     date=today()
     with db() as conn:
-        row=conn.execute("SELECT count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner),count(*) FROM submissions WHERE meal_date=%s",(date,)).fetchone()
+        row=conn.execute("SELECT count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner),count(*) FROM submissions WHERE meal_date=%s AND created_at > COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s), '-infinity'::timestamptz)",(date,date)).fetchone()
     return dict(zip(("breakfast","lunch","evening_snacks","dinner","submissions"),row)) | {"date":str(date)}
 
 @app.get("/",response_class=HTMLResponse)
@@ -53,3 +58,12 @@ def index():
 @app.get("/kiosk", response_class=HTMLResponse)
 def kiosk():
     return HTMLResponse(Path("/app/website/kiosk.html").read_text(), headers={"Cache-Control":"no-store"})
+
+@app.post("/api/counts/reset")
+def reset_counts(request: Request):
+    if request.headers.get("x-dining-confirm") != "reset-today":
+        raise HTTPException(400, "Explicit reset confirmation required")
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482016)")
+        conn.execute("INSERT INTO counter_resets(meal_date,reset_at) VALUES (%s,clock_timestamp()) ON CONFLICT(meal_date) DO UPDATE SET reset_at=EXCLUDED.reset_at",(today(),))
+    return {"reset":True}
