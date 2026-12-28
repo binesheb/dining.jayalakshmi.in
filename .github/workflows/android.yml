@@ -61,3 +61,13 @@ jobs:
           name: dining-signed-candidate
           path: dist/
           if-no-files-found: ignore
+      - name: Publish initial signed release
+        if: github.ref == 'refs/heads/main' && hashFiles('dist/dining.apk') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.0.1 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace published APK"
+            exit 0
+          fi
+          gh release create v0.0.1 dist/dining.apk dist/dining.apk.sha256 --target "$GITHUB_SHA" --title "Jayalakshmi Dining v0.0.1" --notes "Initial kiosk-only Android wrapper. Opens /kiosk directly. Showroom login and native updater are deferred."
