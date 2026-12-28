@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from uuid import UUID
 from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, StrictBool, Field
 import psycopg
 from pathlib import Path
 
@@ -16,6 +16,7 @@ def migrate_reset():
         conn.execute('CREATE TABLE IF NOT EXISTS reset_events (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, meal_date date NOT NULL, created_at timestamptz NOT NULL)')
         conn.execute('CREATE INDEX IF NOT EXISTS reset_events_date_time ON reset_events(meal_date,created_at DESC)')
         conn.execute('CREATE INDEX IF NOT EXISTS submissions_date_time ON submissions(meal_date,created_at DESC)')
+        conn.execute("CREATE TABLE IF NOT EXISTS daily_menus (meal_date date PRIMARY KEY, breakfast text NOT NULL, lunch text NOT NULL, evening_snacks text NOT NULL, dinner text NOT NULL, updated_at timestamptz NOT NULL DEFAULT clock_timestamp())")
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
@@ -103,3 +104,30 @@ def timeline(limit: int = Query(20, ge=1, le=200), day: Date | None = None):
 @app.get("/vendor", response_class=HTMLResponse)
 def vendor():
     return HTMLResponse(Path("/app/website/vendor.html").read_text(), headers={"Cache-Control":"no-store"})
+
+MENU_FIELDS=("breakfast","lunch","evening_snacks","dinner")
+class DailyMenu(BaseModel):
+    breakfast: str = Field(max_length=500)
+    lunch: str = Field(max_length=500)
+    evening_snacks: str = Field(max_length=500)
+    dinner: str = Field(max_length=500)
+
+@app.get("/api/menu")
+def get_menu(day: Date | None = None):
+    date=day or today()
+    with db() as conn:
+        row=conn.execute("SELECT breakfast,lunch,evening_snacks,dinner FROM daily_menus WHERE meal_date=%s",(date,)).fetchone()
+    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,row or ("","","","")))}
+
+@app.put("/api/menu")
+def save_menu(menu: DailyMenu, request: Request, day: Date | None = None):
+    if request.headers.get("x-dining-confirm") != "save-menu":
+        raise HTTPException(400,"Explicit menu save required")
+    date=day or today()
+    values=tuple(getattr(menu,key).strip() for key in MENU_FIELDS)
+    with db() as conn:
+        conn.execute("""INSERT INTO daily_menus(meal_date,breakfast,lunch,evening_snacks,dinner)
+            VALUES (%s,%s,%s,%s,%s) ON CONFLICT(meal_date) DO UPDATE SET
+            breakfast=EXCLUDED.breakfast,lunch=EXCLUDED.lunch,evening_snacks=EXCLUDED.evening_snacks,
+            dinner=EXCLUDED.dinner,updated_at=clock_timestamp()""",(date,*values))
+    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,values))}
