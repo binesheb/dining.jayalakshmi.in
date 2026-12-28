@@ -14,3 +14,6 @@ APK is a shared dedicated kiosk, full-screen, touch-first, adaptive portrait/lan
 
 ## ARC-001 — approved architecture revision
 Supersedes conflicting native UI requirements: responsive server-hosted /kiosk is the canonical meal selection UI, / is dashboard. Android is a lightweight HTTPS WebView wrapper with immersive mode, keep-awake, reconnect and secure native APK updater. Web changes deploy through manage.sh update without APK replacement. Preserve pending UUID submissions across reloads; reload only when idle. Authenticated live events target one second. PWA support and managed lock-task provisioning are required before claiming those capabilities. Retain existing package identity, persistent signing, Docker/PostgreSQL and later hardware integration. Scope remains v0.0.1.
+
+## UI-001 v1.0 — approved
+Responsive shared kiosk and dashboard, neutral canvas, large meal cards, explicit selection and submission states, live counts and totals. v0.0.1 intentionally anonymous: no login or API key required for either interface or API. Supersedes prior authentication requirements for this milestone only; restrict access at network perimeter until authentication milestone. UUID idempotency retained. One-second polling is initial synchronization; SSE remains pending.
