@@ -1,8 +1,18 @@
 package in.jayalakshmi.dining;
-import android.app.*;import android.os.*;import android.content.*;import android.net.Uri;import android.view.*;import android.widget.*;import android.webkit.*;import org.json.*;import java.net.*;import java.io.*;
+import android.app.Activity;
+import android.os.Bundle;
+import android.net.Uri;
+import android.webkit.*;
+import android.view.WindowManager;
 public class MainActivity extends Activity {
- TextView status; WebView web; final String home="https://dining.jayalakshmi.in/kiosk";
- boolean allowed(Uri u){return "https".equals(u.getScheme())&&"dining.jayalakshmi.in".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);}
- public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(128);getWindow().getDecorView().setSystemUiVisibility(5894);LinearLayout l=new LinearLayout(this);l.setOrientation(1);web=new WebView(this);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);web.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !allowed(r.getUrl());}public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())status.setText("Connection unavailable — tap Retry");}public void onPageFinished(WebView v,String url){if(allowed(Uri.parse(url)))status.setText("Jayalakshmi Dining · 0.0.1");}});l.addView(web,new LinearLayout.LayoutParams(-1,0,1));status=new TextView(this);l.addView(status);LinearLayout bar=new LinearLayout(this);Button retry=new Button(this);retry.setText("Retry");retry.setOnClickListener(v->web.loadUrl(home));bar.addView(retry);Button update=new Button(this);update.setText("Check for updates");update.setOnClickListener(v->checkUpdate());bar.addView(update);l.addView(bar);setContentView(l);web.loadUrl(home);}
- void checkUpdate(){new Thread(()->{try{URL u=new URL("https://api.github.com/repos/binesheb/dining.jayalakshmi.in/releases/latest");HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setConnectTimeout(10000);c.setReadTimeout(10000);String json;try(InputStream in=c.getInputStream()){json=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);}JSONObject r=new JSONObject(json);String tag=r.getString("tag_name");if(tag.equals("v0.0.1")){runOnUiThread(()->status.setText("Latest version installed"));return;}JSONArray a=r.getJSONArray("assets");for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);if(x.getString("name").equals("dining.apk")){String link=x.getString("browser_download_url");if(!link.startsWith("https://github.com/binesheb/dining.jayalakshmi.in/releases/download/"))throw new IOException();runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Update "+tag).setMessage(r.optString("body")).setPositiveButton("Download",(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link)))).setNegativeButton("Later",null).show());return;}}throw new IOException();}catch(Exception e){runOnUiThread(()->status.setText("Update unavailable"));}}).start();}
+ private WebView web;
+ private final String home="https://dining.jayalakshmi.in/kiosk";
+ private boolean allowed(Uri u){return "https".equals(u.getScheme())&&"dining.jayalakshmi.in".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443)&&"/kiosk".equals(u.getPath())&&u.getQuery()==null;}
+ private void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
+ @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);immersive();web=new WebView(this);WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSupportMultipleWindows(false);web.setWebViewClient(new WebViewClient(){
+ @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return r.isForMainFrame()&&!allowed(r.getUrl());}
+ @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())v.postDelayed(()->{if(!isFinishing()&&!isDestroyed())v.loadUrl(home);},5000);}
+ });setContentView(web);web.loadUrl(home);}
+ @Override public void onBackPressed(){immersive();}
 }
