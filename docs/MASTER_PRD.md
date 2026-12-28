@@ -51,3 +51,6 @@ Add one additional Android APK by reusing the existing kiosk interface, branding
 - Disable repeat submissions while a request is in flight; retain the original pending UUID on failure or uncertain acknowledgement and retry idempotently. After success, lock meal submission and display “You have already submitted your meal requirements for today.” Unlock automatically on the next IST calendar day, including when the app remains open.
 - Local-only restriction is intentional: clearing app data, reinstalling, changing device time or using another device may bypass it. This is not employee identity enforcement and does not replace later authenticated duplicate prevention.
 - Acceptance: verify first submission, duplicate blocking, restart/update persistence, midnight rollover, failed/ambiguous request retry, kiosk/vendor regression, signed employee APK and independent updater release. Publish only after build verification; document remaining device tests. Implementation and release pending.
+
+### DIN-001 correction — employee v0.0.2
+Reuse `/kiosk` directly; enforce daily lock in employee APK via native SharedPreferences after recorded server response. No server deployment required for this APK. Prior employee endpoint is not required. Device verification pending.

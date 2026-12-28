@@ -30,3 +30,5 @@ Responsive shared kiosk and dashboard, neutral canvas, large meal cards, explici
 
 ## DIN-001 — employee APK
 Approved local daily lock; separate employee flavor and release. Implementation candidate; signed build and device verification pending. See MASTER_PRD.md.
+
+DIN-001 v0.0.2: employee-only native lock and existing kiosk URL; build and device verification pending.
