@@ -13,12 +13,11 @@ install(){
   read -rp 'Application port [3006]: ' p; p=${p:-3006}
   [[ "$p" =~ ^[0-9]{1,5}$ ]] && ((10#$p>=1 && 10#$p<=65535)) || { echo "Invalid port"; exit 1; }
   if ss -H -ltn "sport = :$p" | grep -q .; then echo "Port already in use"; exit 1; fi
-  printf 'APP_PORT=%s\nPOSTGRES_PASSWORD=%s\nDINING_API_KEY=%s\n' "$p" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
+  printf 'APP_PORT=%s\nPOSTGRES_PASSWORD=%s\n' "$p" "$(openssl rand -hex 32)" > .env
  fi
  compose config --quiet
  compose up -d --build
  health
- echo "Kiosk API key is stored in $(pwd)/.env (restricted permissions)."
  echo "Configure Mailcow proxy for dining.jayalakshmi.in to host port $(port)."
 }
 confirm(){ read -rp "Type $1 to confirm: " answer; [[ "$answer" == "$1" ]]; }
