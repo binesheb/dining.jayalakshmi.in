@@ -10,14 +10,21 @@ jobs:
     strategy:
       matrix:
         include:
+          - flavor: employee
+            task: Employee
+            asset: dining-employee
+            tag: employee-v0.0.1
+            code: 1
           - flavor: kiosk
             task: Kiosk
             asset: dining
             tag: v0.0.3
+            code: 3
           - flavor: vendor
             task: Vendor
             asset: dining-vendor
             tag: vendor-v0.0.3
+            code: 3
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +73,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/${{ matrix.flavor }}/release/app-${{ matrix.flavor }}-release.apk
           mkdir -p dist
           cp android/app/build/outputs/apk/${{ matrix.flavor }}/release/app-${{ matrix.flavor }}-release.apk dist/${{ matrix.asset }}.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/${{ matrix.asset }}.apk | grep -F "versionCode='3'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/${{ matrix.asset }}.apk | grep -F "versionCode='${{ matrix.code }}'"
           (cd dist && sha256sum ${{ matrix.asset }}.apk > ${{ matrix.asset }}.apk.sha256)
       - uses: actions/upload-artifact@v4
         with:

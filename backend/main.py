@@ -65,6 +65,10 @@ def index():
 def kiosk():
     return HTMLResponse(Path("/app/website/kiosk.html").read_text(), headers={"Cache-Control":"no-store"})
 
+@app.get("/employee", response_class=HTMLResponse)
+def employee():
+    return HTMLResponse(Path("/app/website/employee.html").read_text(), headers={"Cache-Control":"no-store"})
+
 @app.post("/api/counts/reset")
 def reset_counts(request: Request):
     if request.headers.get("x-dining-confirm") != "reset-today":

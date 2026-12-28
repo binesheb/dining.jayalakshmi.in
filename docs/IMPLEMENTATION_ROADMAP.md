@@ -27,3 +27,6 @@ Supersedes conflicting native UI requirements: responsive server-hosted /kiosk i
 
 ## UI-001 v1.0 — approved
 Responsive shared kiosk and dashboard, neutral canvas, large meal cards, explicit selection and submission states, live counts and totals. v0.0.1 intentionally anonymous: no login or API key required for either interface or API. Supersedes prior authentication requirements for this milestone only; restrict access at network perimeter until authentication milestone. UUID idempotency retained. One-second polling is initial synchronization; SSE remains pending.
+
+## DIN-001 — employee APK
+Approved local daily lock; separate employee flavor and release. Implementation candidate; signed build and device verification pending. See MASTER_PRD.md.
