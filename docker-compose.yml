@@ -17,7 +17,6 @@ services:
     build: .
     environment:
       DATABASE_URL: postgresql://dining:${POSTGRES_PASSWORD}@db/dining
-      DINING_API_KEY: ${DINING_API_KEY:?required}
     ports:
       - "${APP_PORT:-3006}:8000"
     depends_on:
