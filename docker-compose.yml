@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: dining
+      POSTGRES_DB: dining
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./migrations/001.sql:/docker-entrypoint-initdb.d/001.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dining"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://dining:${POSTGRES_PASSWORD}@db/dining
+      DINING_API_KEY: ${DINING_API_KEY:?required}
+    ports:
+      - "${APP_PORT:-3006}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  data:
