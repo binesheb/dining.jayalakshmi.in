@@ -17,7 +17,7 @@ final class ForceUpdate {
  private final Activity a; private final Runnable ready; private final Handler h=new Handler(Looper.getMainLooper());
  private final String asset,prefix; private final long installed; private boolean busy,blocked=true,installing; private LinearLayout panel; private TextView message; private Button retry;
  private final android.content.SharedPreferences prefs;
- ForceUpdate(Activity a,Runnable ready){this.a=a;this.ready=ready;boolean vendor=a.getPackageName().endsWith(".vendor");boolean employee=a.getPackageName().endsWith(".employee");asset=employee?"dining-employee":vendor?"dining-vendor":"dining";prefix=employee?"employee-v":vendor?"vendor-v":"v";prefs=a.getSharedPreferences("required-update",0);try{installed=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionCode;}catch(Exception e){throw new IllegalStateException(e);}}
+ ForceUpdate(Activity a,Runnable ready){this.a=a;this.ready=ready;boolean vendor=a.getPackageName().endsWith(".vendor");boolean employee=a.getPackageName().endsWith(".employee");boolean admin=a.getPackageName().endsWith(".admin");asset=admin?"dining-admin":employee?"dining-employee":vendor?"dining-vendor":"dining";prefix=admin?"admin-v":employee?"employee-v":vendor?"vendor-v":"v";prefs=a.getSharedPreferences("required-update",0);try{installed=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionCode;}catch(Exception e){throw new IllegalStateException(e);}}
  boolean blocked(){return blocked;}
  void start(){gate("Checking for required updates…");check();h.postDelayed(tick,60000);}
  private final Runnable tick=new Runnable(){public void run(){check();h.postDelayed(this,60000);}};
