@@ -1,10 +1,7 @@
 import os
 import hmac
 import hashlib
-import secrets
 from datetime import timedelta
-from fastapi import Depends
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from datetime import datetime, date as Date
 from zoneinfo import ZoneInfo
 from uuid import UUID
@@ -180,24 +177,16 @@ def collection():
     day=now.date()+timedelta(days=int(advance))
     return {"date":str(day),"today":str(now.date()),"tomorrow":str(now.date()+timedelta(days=1)),"advance":advance,"cutoff":cutoff,"token":collection_token(day)}
 
-basic=HTTPBasic()
-def admin_auth(credentials: HTTPBasicCredentials=Depends(basic)):
-    password=os.environ.get("DINING_ADMIN_PASSWORD","")
-    if not password:
-        raise HTTPException(503,"Admin password not configured")
-    if not (secrets.compare_digest(credentials.username.encode(),b"admin") and secrets.compare_digest(credentials.password.encode(),password.encode())):
-        raise HTTPException(401,"Invalid credentials",headers={"WWW-Authenticate":"Basic"})
-    return True
-
 class Cutoff(BaseModel):
     cutoff: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 
-@app.get("/admin",response_class=HTMLResponse)
-def admin(_: bool=Depends(admin_auth)):
-    return HTMLResponse(Path("/app/website/admin.html").read_text(),headers={"Cache-Control":"no-store"})
+@app.get("/admin")
+def admin():
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse("/", status_code=307, headers={"Cache-Control":"no-store"})
 
 @app.put("/api/admin/cutoff")
-def update_cutoff(value: Cutoff, request: Request, _: bool=Depends(admin_auth)):
+def update_cutoff(value: Cutoff, request: Request):
     if request.headers.get("x-dining-confirm")!="save-cutoff":
         raise HTTPException(400,"Confirmation required")
     with db() as conn:
