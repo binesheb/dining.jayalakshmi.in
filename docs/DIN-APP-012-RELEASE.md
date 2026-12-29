@@ -20,3 +20,6 @@ Android: existing workflow compiles debug, signs release using persistent config
 - [ ] Record final build evidence and operator acceptance before marking stable.
 ## Status
 Source implementation committed. Build and release acceptance pending. Do not claim installable iOS or verified Android until evidence exists. Existing Android workflow matrix may rebuild other flavors; published releases are not overwritten. No production deployment performed.
+
+## Build status update
+Android run 52549228568 completed successfully. Release exists; assets: dining-admin.apk (17848 bytes), dining-admin.apk.sha256 (83 bytes). Workflow signature/version/checksum gates completed; independent device verification pending. iOS run 52549302537 was queued at last check.
