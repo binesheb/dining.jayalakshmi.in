@@ -10,7 +10,7 @@ _ZONE = ZoneInfo("Asia/Kolkata")
 _SHOWROOMS = {"PVM", "COK", "TVM", "CLT", "MLR", "TCR"}
 
 def mapping():
-    raw = json.loads(os.environ.get("ESSL_SHOWROOM_DEVICES", "{}"))
+    raw = json.loads(os.environ.get("ESSL_SHOWROOM_DEVICES") or "{}")
     if set(raw) != _SHOWROOMS:
         raise ValueError("All six showroom mappings required")
     result = {}
@@ -50,15 +50,17 @@ def query_counts(day):
 def refresh():
     now = datetime.now(_ZONE)
     day = now.date()
-    with _lock:
-        try:
-            if os.environ.get("ESSL_ENABLED", "").lower() != "true":
-                _cache.clear()
-                _cache.update(status="disabled")
-                return
-            counts = query_counts(day)
+    if os.environ.get("ESSL_ENABLED", "").lower() != "true":
+        with _lock:
+            _cache.clear()
+            _cache.update(status="disabled")
+        return
+    try:
+        counts = query_counts(day)
+        with _lock:
             _cache.update(date=day, counts=counts, received_at=datetime.now(_ZONE), status="live")
-        except Exception:
+    except Exception:
+        with _lock:
             _cache["status"] = "unavailable"
 
 def snapshot():
