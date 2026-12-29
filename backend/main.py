@@ -213,3 +213,18 @@ def stop_attendance():
 @app.get("/api/attendance/pvm")
 def read_attendance():
     return essl.snapshot()
+
+@app.get("/api/attendance")
+def attendance_all(day: str = ""):
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    try:
+        selected = date.fromisoformat(day) if day else today
+    except ValueError:
+        return {"status": "invalid", "counts": {}, "total": None}
+    if selected > today or selected.year < 2000:
+        return {"status": "invalid", "counts": {}, "total": None}
+    if selected != today:
+        essl.refresh(selected)
+    return essl.snapshot(selected)
