@@ -23,3 +23,6 @@ Dining-only read-only SQL connectivity to existing ESSL; no ADMS or HRONE modifi
 
 ## ESSL configuration wizard — approved
 `bash manage.sh essl` prompts for read-only SQL credentials, discovers device IDs observed in the last 30 days, validates six showroom mappings and tests current counts before saving configuration. Recreates only the application container. Failed preflight leaves existing configuration unchanged. Runtime errors log exception class without credentials. Live SQL verification required on deployment.
+
+## DIN-ESSL-002 — HRONE attendance integration
+Approved replacement of direct SQL with authenticated HTTPS HRONE latest-attendance API. Configurable device registry, aggregate-only response, unmapped devices, 30-second polling, stale indicator and historical date selection. Configure using `bash manage.sh hrone` with verified certificate chain in `hrone-trust/ca.pem`. Production operator output on 2026-12-29 17:55:52 IST confirms live, non-stale API, total 1115, PVM 311, TVM 251, TCR 202, MLR 165, COK 150, CO 36, CLT null, no unmapped observed devices. Counts reconcile. Corporate mapping provisional; Calicut mapping pending. Dashboard rendering, historical queries, outage and rollover tests remain pending; do not claim full acceptance. No payroll changes in this Dining milestone.
