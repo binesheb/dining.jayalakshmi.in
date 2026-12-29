@@ -15,7 +15,6 @@ app = FastAPI()
 @app.on_event('startup')
 def migrate_reset():
     with db() as conn:
-        conn.execute('CREATE TABLE IF NOT EXISTS attendance_counts (showroom text NOT NULL, meal_date date NOT NULL, count bigint NOT NULL CHECK(count>=0), received_at timestamptz NOT NULL, PRIMARY KEY(showroom,meal_date))')
         conn.execute("CREATE TABLE IF NOT EXISTS collection_settings (id integer PRIMARY KEY CHECK(id=1), cutoff text NOT NULL)")
         conn.execute("INSERT INTO collection_settings VALUES (1,'18:30') ON CONFLICT DO NOTHING")
         conn.execute('CREATE TABLE IF NOT EXISTS counter_resets (meal_date date PRIMARY KEY, reset_at timestamptz NOT NULL)')
@@ -195,24 +194,22 @@ def update_cutoff(value: Cutoff, request: Request):
     return {"cutoff":value.cutoff}
 
 
-class AttendanceCount(BaseModel):
-    date: Date
-    count: int = Field(ge=0, le=1000000, strict=True)
+from backend import essl
+import threading
+_attendance_stop=threading.Event()
+_attendance_thread=None
 
-@app.post("/api/attendance/pvm")
-def receive_attendance(value: AttendanceCount, request: Request):
-    key=os.environ.get("DINING_ATTENDANCE_TOKEN","")
-    if not key or not hmac.compare_digest(request.headers.get("authorization","").encode(), ("Bearer "+key).encode()):
-        raise HTTPException(401,"Unauthorized")
-    if value.date!=today():
-        raise HTTPException(422,"Only today's attendance accepted")
-    with db() as conn:
-        conn.execute("INSERT INTO attendance_counts VALUES ('PVM',%s,%s,clock_timestamp()) ON CONFLICT(showroom,meal_date) DO UPDATE SET count=EXCLUDED.count,received_at=EXCLUDED.received_at",(value.date,value.count))
-    return {"recorded":True}
+@app.on_event("startup")
+def start_attendance():
+    global _attendance_thread
+    _attendance_stop.clear()
+    _attendance_thread=threading.Thread(target=essl.run,args=(_attendance_stop,),daemon=True)
+    _attendance_thread.start()
+
+@app.on_event("shutdown")
+def stop_attendance():
+    _attendance_stop.set()
 
 @app.get("/api/attendance/pvm")
 def read_attendance():
-    day=today()
-    with db() as conn:
-        row=conn.execute("SELECT count,received_at FROM attendance_counts WHERE showroom='PVM' AND meal_date=%s",(day,)).fetchone()
-    return {"showroom":"PVM","date":str(day),"count":row[0] if row else None,"received_at":row[1].isoformat() if row else None,"stale":not row or (datetime.now(ZoneInfo("Asia/Kolkata"))-row[1]).total_seconds()>90}
+    return essl.snapshot()
