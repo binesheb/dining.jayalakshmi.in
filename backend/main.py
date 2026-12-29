@@ -60,6 +60,13 @@ def submit(s: Submission):
             if not existing and not today()-timedelta(days=1)<=s.meal_date<=today()+timedelta(days=1):
                 raise HTTPException(422,"Collection date expired")
             target=s.meal_date
+        if not existing:
+            now=datetime.now(ZoneInfo("Asia/Kolkata"))
+            cutoffs=dict(conn.execute("SELECT meal,cutoff FROM meal_cutoffs").fetchall())
+            closed=closed_meals(target,now,cutoffs)
+            rejected=[k for k in closed if getattr(s,k)]
+            if rejected:
+                raise HTTPException(409,{"code":"meal_cutoff_passed","meals":rejected})
         conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(id) DO NOTHING",(s.id,target,*values))
         row=conn.execute("SELECT device_id,breakfast,lunch,evening_snacks,dinner FROM submissions WHERE id=%s",(s.id,)).fetchone()
         if row != values:
@@ -165,6 +172,10 @@ def design_system():
 def hr():
     return HTMLResponse(Path("/app/website/hr.html").read_text(), headers={"Cache-Control":"no-store"})
 
+
+def closed_meals(day, now, cutoffs):
+    return [k for k in MENU_FIELDS if cutoffs.get(k) and
+            now >= datetime.fromisoformat(str(day)+"T"+cutoffs[k]+":00+05:30")]
 
 def collection_token(day):
     return hmac.new(os.environ["DATABASE_URL"].encode(), ("dining-collection:"+str(day)).encode(), hashlib.sha256).hexdigest()
