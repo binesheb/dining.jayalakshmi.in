@@ -8,22 +8,25 @@ _ZONE = ZoneInfo("Asia/Kolkata")
 _lock = threading.Lock()
 _cache = {}
 
-def registry():
-    raw = json.loads(os.environ.get("HRONE_SHOWROOM_DEVICES", "{}"))
-    if not isinstance(raw, dict) or not raw:
-        raise ValueError("Missing registry")
-    devices = {}
-    for code, ids in raw.items():
-        if not isinstance(ids, list) or not code:
-            raise ValueError("Invalid registry")
-        for device in ids:
-            if type(device) is not int or device <= 0 or device in devices:
-                raise ValueError("Invalid device")
-            devices[device] = code
-    return raw, devices
+def registry(data):
+    if data.get("ok") is not True:
+        raise ValueError("Invalid mapping response")
+    codes = data["showrooms"]
+    if not isinstance(codes, list) or not codes or any(not isinstance(x, str) or not x for x in codes) or len(set(codes)) != len(codes):
+        raise ValueError("Invalid showroom list")
+    raw = {code: [] for code in codes}
+    seen = set()
+    for row in data["devices"]:
+        device, code = row["deviceId"], row["showroomCode"]
+        if type(device) is not int or device <= 0 or device in seen or (code is not None and code not in raw):
+            raise ValueError("Invalid device mapping")
+        seen.add(device)
+        if code is not None:
+            raw[code].append(device)
+    return raw, {i: code for code, ids in raw.items() for i in ids}
 
-def aggregate(data, day):
-    raw, devices = registry()
+def aggregate(data, day, mapping):
+    raw, devices = registry(mapping)
     if data.get("ok") is not True or data.get("date") != str(day):
         raise ValueError("Invalid attendance response")
     rows = data["employees"]
@@ -54,12 +57,15 @@ def query(day):
         def redirect_request(self, *args, **kwargs):
             return None
     opener = build_opener(HTTPSHandler(context=context), NoRedirect())
-    req = Request(url + "?" + urlencode({"day": str(day)}), headers={"Authorization": "Bearer " + os.environ["HRONE_API_TOKEN"]})
-    with opener.open(req, timeout=25) as response:
-        payload = response.read(16 * 1024 * 1024 + 1)
-    if len(payload) > 16 * 1024 * 1024:
-        raise ValueError("Response too large")
-    return aggregate(json.loads(payload), day)
+    def get(endpoint):
+        req = Request(endpoint, headers={"Authorization": "Bearer " + os.environ["HRONE_API_TOKEN"]})
+        with opener.open(req, timeout=25) as response:
+            payload = response.read(16 * 1024 * 1024 + 1)
+        if len(payload) > 16 * 1024 * 1024:
+            raise ValueError("Response too large")
+        return json.loads(payload)
+    mapping = get(parsed._replace(path="/api/device-showrooms").geturl())
+    return aggregate(get(url + "?" + urlencode({"day": str(day)})), day, mapping)
 
 def refresh(day=None):
     day = day or datetime.now(_ZONE).date()
