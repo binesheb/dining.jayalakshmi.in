@@ -21,16 +21,16 @@ with opener.open(Request(url, headers={"Authorization": "Bearer "+token}), timeo
     data = json.load(response)
 if data.get("ok") is not True or data["date"] != str(datetime.now(ZoneInfo("Asia/Kolkata")).date()):
     raise SystemExit("Unexpected response")
-default = {"PVM":[2,3],"TVM":[5,6,20,23,24],"TCR":[9,21,22],"MLR":[13,25,26],"COK":[7,8],"CO":[1,18,27,28,29],"CLT":[]}
-print("Proposed registry:", json.dumps(default))
-raw = json.loads(input("Registry JSON (Enter to accept): ") or json.dumps(default))
-ids = [i for v in raw.values() for i in v]
-if not raw or any(type(i) is not int or i <= 0 for i in ids) or len(ids)!=len(set(ids)):
-    raise SystemExit("Invalid registry")
+with opener.open(Request(url.replace("/api/attendance/latest", "/api/device-showrooms"), headers={"Authorization": "Bearer "+token}), timeout=30) as response:
+    mapping = json.load(response)
+if mapping.get("ok") is not True or not mapping.get("showrooms") or not isinstance(mapping.get("devices"), list):
+    raise SystemExit("Invalid central mapping response")
+print("Central device inventory:", len(mapping["devices"]))
+print("Mapped devices:", sum(d.get("showroomCode") is not None for d in mapping["devices"]))
 print("Verified unique staff:", data["totalEmployees"])
 env = Path(".env")
-settings = {"HRONE_ENABLED":"true","HRONE_API_URL":url,"HRONE_API_TOKEN":token,"HRONE_SHOWROOM_DEVICES":json.dumps(raw,separators=(",",":"))}
-lines = [line for line in env.read_text().splitlines() if line.split("=",1)[0] not in settings]
+settings = {"HRONE_ENABLED":"true","HRONE_API_URL":url,"HRONE_API_TOKEN":token}
+lines = [line for line in env.read_text().splitlines() if line.split("=",1)[0] not in settings and line.split("=",1)[0] != "HRONE_SHOWROOM_DEVICES"]
 lines += [k+"="+v for k,v in settings.items()]
 tmp = env.with_name(".env.hrone.tmp")
 fd = os.open(tmp, os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o600)
