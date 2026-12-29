@@ -23,11 +23,12 @@ install(){
 }
 confirm(){ read -rp "Type $1 to confirm: " answer; [[ "$answer" == "$1" ]]; }
 case "${1:-menu}" in
- menu) echo "install | update | reset | restart | stop | status | logs | health | proxy | backup | restore | uninstall"; read -rp "Action: " action; exec bash "$0" "$action";;
+ menu) echo "install | update | reset | restart | stop | status | logs | health | proxy | essl | backup | restore | uninstall"; read -rp "Action: " action; exec bash "$0" "$action";;
  install) install;;
  update) require_env; git diff --quiet && git diff --cached --quiet || { echo "Tracked local changes; aborting"; exit 1; }; git pull --ff-only origin main; exec bash "$0" apply-update;;
  apply-update) require_env; compose config --quiet; compose up -d --build --remove-orphans; health; bash scripts/mailcow-proxy.sh;;
  reset) require_env; confirm RESET || exit 1; compose down -v --remove-orphans; install;;
+ essl) require_env; python3 scripts/configure-essl.py; compose up -d --no-deps --force-recreate app; health; curl -fsS "http://127.0.0.1:$(port)/api/attendance/pvm"; echo;;
  restart) require_env; compose restart; health;;
  stop) require_env; compose stop;;
  status) require_env; compose ps;;
