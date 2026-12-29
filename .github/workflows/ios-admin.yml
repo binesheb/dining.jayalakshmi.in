@@ -1,0 +1,23 @@
+name: iOS Admin build
+on:
+  push:
+    paths: ['ios/admin/**', '.github/workflows/ios-admin.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate --spec ios/admin/project.yml
+      - run: xcodebuild -project ios/admin/DiningAdmin.xcodeproj -scheme DiningAdmin -configuration Release -sdk iphoneos -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build
+      - run: |
+          mkdir -p Payload
+          cp -R build-ios/Build/Products/Release-iphoneos/DiningAdmin.app Payload/
+          zip -qr dining-admin-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dining-admin-unsigned-not-installable
+          path: dining-admin-unsigned.ipa
