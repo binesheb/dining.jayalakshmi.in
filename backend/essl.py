@@ -1,4 +1,5 @@
 import os
+import logging
 import json
 import threading
 from datetime import datetime, timedelta
@@ -59,7 +60,8 @@ def refresh():
         counts = query_counts(day)
         with _lock:
             _cache.update(date=day, counts=counts, received_at=datetime.now(_ZONE), status="live")
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).warning("ESSL synchronization failed: %s", type(exc).__name__)
         with _lock:
             _cache["status"] = "unavailable"
 
