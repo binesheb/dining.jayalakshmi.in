@@ -17,6 +17,7 @@ def migrate_reset():
     with db() as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS collection_settings (id integer PRIMARY KEY CHECK(id=1), cutoff text NOT NULL)")
         conn.execute("INSERT INTO collection_settings VALUES (1,'18:30') ON CONFLICT DO NOTHING")
+        conn.execute("ALTER TABLE collection_settings ADD COLUMN IF NOT EXISTS confirmation_sound boolean NOT NULL DEFAULT false")
         conn.execute("CREATE TABLE IF NOT EXISTS meal_cutoffs (meal text PRIMARY KEY, cutoff text NOT NULL)")
         conn.execute('CREATE TABLE IF NOT EXISTS counter_resets (meal_date date PRIMARY KEY, reset_at timestamptz NOT NULL)')
         conn.execute('CREATE TABLE IF NOT EXISTS reset_events (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, meal_date date NOT NULL, created_at timestamptz NOT NULL)')
@@ -184,11 +185,11 @@ def collection_token(day):
 def collection():
     now=datetime.now(ZoneInfo("Asia/Kolkata"))
     with db() as conn:
-        cutoff=conn.execute("SELECT cutoff FROM collection_settings WHERE id=1").fetchone()[0]
+        cutoff,confirmation_sound=conn.execute("SELECT cutoff,confirmation_sound FROM collection_settings WHERE id=1").fetchone()
         meal_cutoffs=dict(conn.execute("SELECT meal,cutoff FROM meal_cutoffs").fetchall())
     advance=now.strftime("%H:%M")>=cutoff
     day=now.date()+timedelta(days=int(advance))
-    return {"date":str(day),"today":str(now.date()),"tomorrow":str(now.date()+timedelta(days=1)),"advance":advance,"server_time":now.isoformat(),"cutoff":cutoff,"meal_cutoffs":{k:meal_cutoffs.get(k) for k in MENU_FIELDS},"token":collection_token(day)}
+    return {"date":str(day),"today":str(now.date()),"tomorrow":str(now.date()+timedelta(days=1)),"advance":advance,"server_time":now.isoformat(),"confirmation_sound":confirmation_sound,"cutoff":cutoff,"meal_cutoffs":{k:meal_cutoffs.get(k) for k in MENU_FIELDS},"token":collection_token(day)}
 
 class Cutoff(BaseModel):
     cutoff: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -205,6 +206,17 @@ def update_cutoff(value: Cutoff, request: Request):
     with db() as conn:
         conn.execute("UPDATE collection_settings SET cutoff=%s WHERE id=1",(value.cutoff,))
     return {"cutoff":value.cutoff}
+
+class ConfirmationSound(BaseModel):
+    enabled: StrictBool
+
+@app.put("/api/admin/confirmation-sound")
+def update_confirmation_sound(value: ConfirmationSound, request: Request):
+    if request.headers.get("x-dining-confirm")!="save-confirmation-sound":
+        raise HTTPException(400,"Confirmation required")
+    with db() as conn:
+        conn.execute("UPDATE collection_settings SET confirmation_sound=%s WHERE id=1",(value.enabled,))
+    return {"enabled":value.enabled}
 
 class MealCutoffs(BaseModel):
     breakfast: str | None = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
