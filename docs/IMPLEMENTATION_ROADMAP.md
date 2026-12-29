@@ -32,3 +32,6 @@ Responsive shared kiosk and dashboard, neutral canvas, large meal cards, explici
 Approved local daily lock; separate employee flavor and release. Implementation candidate; signed build and device verification pending. See MASTER_PRD.md.
 
 DIN-001 v0.0.2: employee-only native lock and existing kiosk URL; build and device verification pending.
+
+## ESSL-001-R1 — approved independent attendance integration
+Dining-only read-only SQL connectivity to existing ESSL; no ADMS or HRONE modifications. Latest mapped attendance punch per distinct employee code determines showroom, ignoring direction and assigned showroom. All six mappings required; PVM display only initially. Refresh every 30 seconds; missing/stale distinct from zero. Disabled by default; source implemented, Docker build and live verification pending. ESSL-002 configurable showroom selection remains pending approval. See ESSL-001.md.
