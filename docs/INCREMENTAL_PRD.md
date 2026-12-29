@@ -20,3 +20,6 @@ Responsive shared kiosk and dashboard, neutral canvas, large meal cards, explici
 
 ## ESSL-001-R1 — approved independent attendance integration
 Dining-only read-only SQL connectivity to existing ESSL; no ADMS or HRONE modifications. Latest mapped attendance punch per distinct employee code determines showroom, ignoring direction and assigned showroom. All six mappings required; PVM display only initially. Refresh every 30 seconds; missing/stale distinct from zero. Disabled by default; source implemented, Docker build and live verification pending. ESSL-002 configurable showroom selection remains pending approval. See ESSL-001.md.
+
+## ESSL configuration wizard — approved
+`bash manage.sh essl` prompts for read-only SQL credentials, discovers device IDs observed in the last 30 days, validates six showroom mappings and tests current counts before saving configuration. Recreates only the application container. Failed preflight leaves existing configuration unchanged. Runtime errors log exception class without credentials. Live SQL verification required on deployment.
