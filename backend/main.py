@@ -141,3 +141,8 @@ def save_menu(menu: DailyMenu, request: Request, day: Date | None = None):
 def design_system():
     from fastapi.responses import FileResponse
     return FileResponse("/app/website/design-system.css", media_type="text/css", headers={"Cache-Control":"no-cache"})
+
+
+@app.get("/hr", response_class=HTMLResponse)
+def hr():
+    return HTMLResponse(Path("/app/website/hr.html").read_text(), headers={"Cache-Control":"no-store"})
