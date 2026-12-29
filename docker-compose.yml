@@ -16,13 +16,14 @@ services:
   app:
     build: .
     environment:
-      ESSL_ENABLED: ${ESSL_ENABLED:-false}
-      ESSL_HOST: ${ESSL_HOST:-}
-      ESSL_PORT: ${ESSL_PORT:-1433}
-      ESSL_USER: ${ESSL_USER:-}
-      ESSL_PASSWORD: ${ESSL_PASSWORD:-}
-      ESSL_SHOWROOM_DEVICES: ${ESSL_SHOWROOM_DEVICES:-}
+      HRONE_ENABLED: ${HRONE_ENABLED:-false}
+      HRONE_API_URL: ${HRONE_API_URL:-https://10.10.12.3:8009/api/attendance/latest}
+      HRONE_API_TOKEN: ${HRONE_API_TOKEN:-}
+      HRONE_SHOWROOM_DEVICES: ${HRONE_SHOWROOM_DEVICES:-}
+      HRONE_CA_FILE: /hrone-trust/ca.pem
       DATABASE_URL: postgresql://dining:${POSTGRES_PASSWORD}@db/dining
+    volumes:
+      - ./hrone-trust:/hrone-trust:ro
     ports:
       - "${APP_PORT:-3006}:8000"
     depends_on:
