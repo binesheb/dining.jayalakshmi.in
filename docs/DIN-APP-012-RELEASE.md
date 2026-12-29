@@ -23,3 +23,5 @@ Source implementation committed. Build and release acceptance pending. Do not cl
 
 ## Build status update
 Android run 52549228568 completed successfully. Release exists; assets: dining-admin.apk (17848 bytes), dining-admin.apk.sha256 (83 bytes). Workflow signature/version/checksum gates completed; independent device verification pending. iOS run 52549302537 was queued at last check.
+
+2026-12-29 — DIN-APP-012: Android Admin auto-update worked, confirmed by operator Binesh. Mark auto-update functional device check passed (operator-reported); exact source/target versions and device model not supplied. Other device, authorization and iOS release gates remain open.
