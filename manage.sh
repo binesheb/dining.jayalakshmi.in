@@ -6,6 +6,10 @@ command -v docker >/dev/null
 docker compose version >/dev/null
 compose(){ docker compose -p jspl-dining "$@"; }
 require_env(){ [[ -f .env ]] || { echo "Run bash manage.sh install first"; exit 1; }; }
+ensure_admin(){ require_env; if ! grep -q '^DINING_ADMIN_PASSWORD=.' .env; then
+  printf '\nDINING_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+  echo 'Admin password generated. Retrieve securely from .env on the server.'
+ fi; }
 port(){ sed -n 's/^APP_PORT=//p' .env; }
 health(){ require_env; for ((i=0;i<60;i++)); do if curl -fsS --max-time 3 "http://127.0.0.1:$(port)/health"; then echo; return; fi; sleep 2; done; compose logs --tail=50 app; return 1; }
 install(){
@@ -15,6 +19,7 @@ install(){
   if ss -H -ltn "sport = :$p" | grep -q .; then echo "Port already in use"; exit 1; fi
   printf 'APP_PORT=%s\nPOSTGRES_PASSWORD=%s\n' "$p" "$(openssl rand -hex 32)" > .env
  fi
+ ensure_admin
  compose config --quiet
  compose up -d --build
  health
@@ -26,7 +31,7 @@ case "${1:-menu}" in
  menu) echo "install | update | reset | restart | stop | status | logs | health | proxy | backup | restore | uninstall"; read -rp "Action: " action; exec bash "$0" "$action";;
  install) install;;
  update) require_env; git diff --quiet && git diff --cached --quiet || { echo "Tracked local changes; aborting"; exit 1; }; git pull --ff-only origin main; exec bash "$0" apply-update;;
- apply-update) require_env; compose config --quiet; compose up -d --build --remove-orphans; health; bash scripts/mailcow-proxy.sh;;
+ apply-update) require_env; ensure_admin; compose config --quiet; compose up -d --build --remove-orphans; health; bash scripts/mailcow-proxy.sh;;
  reset) require_env; confirm RESET || exit 1; compose down -v --remove-orphans; install;;
  restart) require_env; compose restart; health;;
  stop) require_env; compose stop;;
