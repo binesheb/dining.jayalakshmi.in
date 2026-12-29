@@ -19,7 +19,6 @@ services:
       HRONE_ENABLED: ${HRONE_ENABLED:-false}
       HRONE_API_URL: ${HRONE_API_URL:-https://10.10.12.3:8009/api/attendance/latest}
       HRONE_API_TOKEN: ${HRONE_API_TOKEN:-}
-      HRONE_SHOWROOM_DEVICES: ${HRONE_SHOWROOM_DEVICES:-}
       HRONE_CA_FILE: /hrone-trust/ca.pem
       DATABASE_URL: postgresql://dining:${POSTGRES_PASSWORD}@db/dining
     volumes:
