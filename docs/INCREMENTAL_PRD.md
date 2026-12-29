@@ -47,3 +47,6 @@ Main dashboard meal distribution only: replace highest-meal normalization with s
 
 ## DIN-FIX-009 — Approved HR attendance endpoint correction
 HR page `/hr` only: replace obsolete `/api/attendance/pvm` with `/api/attendance`, read `counts.PVM`, validate IST date, preserve 30-second refresh, distinguish zero/unavailable/stale/disconnected and retain same-day last known value on failure. Operator API evidence PVM 309, total 1115, live, 2026-12-29 20:15:49 IST. Source commit d840f173ee06c5cdbd9dc0e7f6fabcbe23f7c045. JS syntax and isolated live/zero/null/stale/disconnected rendering tests passed. Production HR page verification pending. No dashboard colour, kiosk, APK or backend changes.
+
+## DIN-UX-010 — Approved theme-aware grey progress track
+Supersedes the red track colour in DIN-UX-008 only. Main dashboard valid PVM attendance reference track uses #e5e7eb in light mode and #393b40 in dark mode. Existing meal fills, animation, counts, denominator and unavailable handling unchanged. Source commit d28b910933316f0066b8c7732548b9775205f7a1. Exact CSS-only replacement and JavaScript syntax checks passed; production browser appearance pending. No HR, kiosk, APK or backend changes.
