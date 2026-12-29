@@ -177,7 +177,7 @@ def collection():
         meal_cutoffs=dict(conn.execute("SELECT meal,cutoff FROM meal_cutoffs").fetchall())
     advance=now.strftime("%H:%M")>=cutoff
     day=now.date()+timedelta(days=int(advance))
-    return {"date":str(day),"today":str(now.date()),"tomorrow":str(now.date()+timedelta(days=1)),"advance":advance,"cutoff":cutoff,"meal_cutoffs":{k:meal_cutoffs.get(k) for k in MENU_FIELDS},"token":collection_token(day)}
+    return {"date":str(day),"today":str(now.date()),"tomorrow":str(now.date()+timedelta(days=1)),"advance":advance,"server_time":now.isoformat(),"cutoff":cutoff,"meal_cutoffs":{k:meal_cutoffs.get(k) for k in MENU_FIELDS},"token":collection_token(day)}
 
 class Cutoff(BaseModel):
     cutoff: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
