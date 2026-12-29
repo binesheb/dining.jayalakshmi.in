@@ -32,6 +32,3 @@ Dining reads `/api/device-showrooms` and `/api/attendance/latest` from the same 
 
 ### DIN-ESSL-003 production acceptance evidence — 2026-12-29
 Operator-provided live API output at 19:30:15 IST showed 1115 unique employees, 1085 mapped and 30 unmapped across device IDs 1, 27, 29. After HRONE mapping correction, output at 19:32:45 IST showed COK 150, PVM 310, TVM 251, CLT 0, MLR 165, TCR 202, CO 37; total 1115, unmapped [], stale false, status live. Sum reconciles. Central mapping refresh and live count acceptance passed. Independent physical attendance accuracy, CLT zero confirmation, historical mapping semantics and outage/rollover tests remain unverified. No claim of full regression acceptance.
-
-## DIN-UX-004 — Approved revised meal progress bar
-Reverted at user request. Previous kiosk progress styling restored; no further implementation authorized.
