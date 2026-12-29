@@ -16,7 +16,6 @@ services:
   app:
     build: .
     environment:
-      DINING_ADMIN_PASSWORD: ${DINING_ADMIN_PASSWORD:-}
       DATABASE_URL: postgresql://dining:${POSTGRES_PASSWORD}@db/dining
     ports:
       - "${APP_PORT:-3006}:8000"
