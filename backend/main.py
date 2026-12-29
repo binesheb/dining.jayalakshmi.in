@@ -1,4 +1,10 @@
 import os
+import hmac
+import hashlib
+import secrets
+from datetime import timedelta
+from fastapi import Depends
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from datetime import datetime, date as Date
 from zoneinfo import ZoneInfo
 from uuid import UUID
@@ -12,6 +18,8 @@ app = FastAPI()
 @app.on_event('startup')
 def migrate_reset():
     with db() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS collection_settings (id integer PRIMARY KEY CHECK(id=1), cutoff text NOT NULL)")
+        conn.execute("INSERT INTO collection_settings VALUES (1,'18:30') ON CONFLICT DO NOTHING")
         conn.execute('CREATE TABLE IF NOT EXISTS counter_resets (meal_date date PRIMARY KEY, reset_at timestamptz NOT NULL)')
         conn.execute('CREATE TABLE IF NOT EXISTS reset_events (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, meal_date date NOT NULL, created_at timestamptz NOT NULL)')
         conn.execute('CREATE INDEX IF NOT EXISTS reset_events_date_time ON reset_events(meal_date,created_at DESC)')
@@ -24,6 +32,8 @@ def today():
 class Submission(BaseModel):
     id: UUID
     device_id: UUID
+    meal_date: Date | None = None
+    collection_token: str | None = None
     breakfast: StrictBool
     lunch: StrictBool
     evening_snacks: StrictBool
@@ -42,16 +52,26 @@ def submit(s: Submission):
         raise HTTPException(422,"Select at least one meal")
     with db() as conn:
         conn.execute('SELECT pg_advisory_xact_lock(482016)')
-        conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(id) DO NOTHING",(s.id,today(),*values))
+        existing=conn.execute("SELECT meal_date FROM submissions WHERE id=%s",(s.id,)).fetchone()
+        target=existing[0] if existing else today()
+        if s.meal_date is not None:
+            if not s.collection_token or not hmac.compare_digest(s.collection_token, collection_token(s.meal_date)):
+                raise HTTPException(422,"Invalid collection date token")
+            if existing and existing[0]!=s.meal_date:
+                raise HTTPException(409,"Submission date conflict")
+            if not existing and not today()-timedelta(days=1)<=s.meal_date<=today()+timedelta(days=1):
+                raise HTTPException(422,"Collection date expired")
+            target=s.meal_date
+        conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(id) DO NOTHING",(s.id,target,*values))
         row=conn.execute("SELECT device_id,breakfast,lunch,evening_snacks,dinner FROM submissions WHERE id=%s",(s.id,)).fetchone()
         if row != values:
             raise HTTPException(409,"Submission ID conflict")
-    return {"recorded":True}
+    return {"recorded":True,"date":str(target)}
 
 @app.get("/api/counts")
 def counts(day: Date | None = None):
     date=day or today()
-    if date>today():
+    if date>today()+timedelta(days=1):
         raise HTTPException(422,'Future dates are not available')
     with db() as conn:
         row=conn.execute("SELECT count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner),count(*) FROM submissions WHERE meal_date=%s AND created_at > COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s), '-infinity'::timestamptz)",(date,date)).fetchone()
@@ -82,7 +102,7 @@ def reset_counts(request: Request):
 @app.get("/api/timeline")
 def timeline(limit: int = Query(20, ge=1, le=200), day: Date | None = None):
     date=day or today()
-    if date>today():
+    if date>today()+timedelta(days=1):
         raise HTTPException(422,'Future dates are not available')
     with db() as conn:
         rows=conn.execute("""
@@ -146,3 +166,40 @@ def design_system():
 @app.get("/hr", response_class=HTMLResponse)
 def hr():
     return HTMLResponse(Path("/app/website/hr.html").read_text(), headers={"Cache-Control":"no-store"})
+
+
+def collection_token(day):
+    return hmac.new(os.environ["DATABASE_URL"].encode(), ("dining-collection:"+str(day)).encode(), hashlib.sha256).hexdigest()
+
+@app.get("/api/collection")
+def collection():
+    now=datetime.now(ZoneInfo("Asia/Kolkata"))
+    with db() as conn:
+        cutoff=conn.execute("SELECT cutoff FROM collection_settings WHERE id=1").fetchone()[0]
+    advance=now.strftime("%H:%M")>=cutoff
+    day=now.date()+timedelta(days=int(advance))
+    return {"date":str(day),"today":str(now.date()),"tomorrow":str(now.date()+timedelta(days=1)),"advance":advance,"cutoff":cutoff,"token":collection_token(day)}
+
+basic=HTTPBasic()
+def admin_auth(credentials: HTTPBasicCredentials=Depends(basic)):
+    password=os.environ.get("DINING_ADMIN_PASSWORD","")
+    if not password:
+        raise HTTPException(503,"Admin password not configured")
+    if not (secrets.compare_digest(credentials.username.encode(),b"admin") and secrets.compare_digest(credentials.password.encode(),password.encode())):
+        raise HTTPException(401,"Invalid credentials",headers={"WWW-Authenticate":"Basic"})
+    return True
+
+class Cutoff(BaseModel):
+    cutoff: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+
+@app.get("/admin",response_class=HTMLResponse)
+def admin(_: bool=Depends(admin_auth)):
+    return HTMLResponse(Path("/app/website/admin.html").read_text(),headers={"Cache-Control":"no-store"})
+
+@app.put("/api/admin/cutoff")
+def update_cutoff(value: Cutoff, request: Request, _: bool=Depends(admin_auth)):
+    if request.headers.get("x-dining-confirm")!="save-cutoff":
+        raise HTTPException(400,"Confirmation required")
+    with db() as conn:
+        conn.execute("UPDATE collection_settings SET cutoff=%s WHERE id=1",(value.cutoff,))
+    return {"cutoff":value.cutoff}
