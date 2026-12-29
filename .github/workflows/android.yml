@@ -10,6 +10,11 @@ jobs:
     strategy:
       matrix:
         include:
+          - flavor: admin
+            task: Admin
+            asset: dining-admin
+            tag: admin-v0.0.1
+            code: 1
           - flavor: employee
             task: Employee
             asset: dining-employee
