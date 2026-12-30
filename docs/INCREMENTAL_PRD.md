@@ -207,3 +207,7 @@ Reuse original meal card markup, separate dated menus, responsive lanes, content
 
 ## DIN-GRAPH-001 — Existing dashboard graphs
 Added scoped request/consumption bars, showroom comparison, attendance bars and 7/30-day trend lines using existing responses and filters. Missing values remain unavailable; trend gaps are not interpolated. Existing tables and controls retained. No backend changes. Source readback verified; browser and runtime acceptance pending. Doughnut and activity graphs not yet implemented.
+
+
+## DIN-INFO-001 — Dashboard infographics
+Approved and implemented: meal requirement doughnut, consumption-to-requirement ratios (not individual fulfillment), attendance location coverage, existing showroom comparison, previous-day absolute changes and scoped hourly request-record activity by actual IST submission date/hour. Hourly endpoint uses existing attributed submissions and reset semantics; no schema change. Missing values remain unavailable. Existing navigation retained. Source readback pending runtime, authorization, PostgreSQL and browser acceptance; production deployment not performed.
