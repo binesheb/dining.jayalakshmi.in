@@ -156,3 +156,9 @@ body[data-portal=login] form button{margin-top:8px}
 body[data-portal=kiosk] main .meal{min-height:clamp(120px,20vh,220px)}
 body[data-portal=employee] main .meal{min-height:120px}
 @media(orientation:landscape) and (max-height:600px){body[data-portal=kiosk] main .meal{min-height:100px}}
+
+/* DIN-MNU-001 */
+.food-line.food-special{background:#d4a01718;border:1px solid #b58a16;border-radius:8px;padding:6px;margin-block:3px}
+.special-label{display:block;font-size:.78rem;font-weight:650;color:#795900;margin-top:2px}
+:root[data-theme=dark] .special-label{color:#f5d477}
+@media(prefers-color-scheme:dark){:root:not([data-theme]) .special-label{color:#f5d477}}
