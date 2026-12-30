@@ -153,3 +153,5 @@ Admin issues single-use random kiosk pairing credentials, hashed at rest; HTTPS 
 
 ## DIN-SEC-004A — PVM historical reconciliation
 Admin reviews unassigned records grouped by device UUID and date range, explicitly confirms exclusive PVM origin, and submits expected request/consumption counts. Transaction locks serialize with submissions; changed counts reject, only null showroom records updated, original IDs/timestamps/reset history preserved. Audit records include exact affected event IDs and administrator role. No automatic backfill; employee/other devices must not be confirmed. Existing kiosk pairing remains required for future attribution. HR distribution uses common scale and verified counts only. JS syntax checked; PostgreSQL migration, live reconciliation, replay, RBAC and browser acceptance pending. No production deployment or actual historical data changes performed.
+
+DIN-SEC-004A recheck: kiosk Device registration displays its stored device UUID for matching against the Admin candidate list. UUID is an identification aid, not authentication or proof of historical origin. Confirm only known PVM records. Live acceptance remains pending.
