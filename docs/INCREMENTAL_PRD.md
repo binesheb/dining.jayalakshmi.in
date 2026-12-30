@@ -85,3 +85,6 @@ English, Malayalam, Tamil, Kannada and Hindi selector with localStorage preferen
 
 ## DIN-UX-019A — Kiosk-only simplification
 Supersedes kiosk count/progress presentation in DIN-UX-003 and DIN-UX-016. Removed attendance display, four meal count/progress elements, reference explanation, count animation and kiosk count/attendance polling. Meal selection, menu, cutoff, language, confirmation and optional sound remain. Backend counting, attendance endpoints and management dashboard unchanged. Re-read source verifies removed UI/polling, all four menu/cutoff pairs, inline JS syntax and management endpoint references. Production visual and submission regression tests pending. No APK rebuild required.
+
+## DIN-UX-020 — Today and tomorrow menu preview
+Collapsible read-only menu preview with independent today/tomorrow selector based on server IST dates. Active meal cards, collection date/token, pending payload and selection remain unchanged. Preview fetches existing menu endpoint only while open, rejects stale responses, refreshes every five seconds, shows missing/unavailable menu states and localized labels/date. Vendor text unchanged; no counts or attendance. Mocked date selection, stale response rejection, collection isolation and inline JS syntax passed. Physical browser and production acceptance pending. No backend or APK changes.
