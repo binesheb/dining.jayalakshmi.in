@@ -28,6 +28,7 @@ def migrate_reset():
         conn.execute("CREATE TABLE IF NOT EXISTS dining_announcements (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, message text NOT NULL, showroom text NOT NULL, starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, revoked boolean NOT NULL DEFAULT false, CHECK(ends_at>starts_at))")
         conn.execute("ALTER TABLE daily_menus ADD COLUMN IF NOT EXISTS classifications jsonb NOT NULL DEFAULT '{}'::jsonb")
         conn.execute("ALTER TABLE daily_menus ADD COLUMN IF NOT EXISTS allergens jsonb NOT NULL DEFAULT '{}'::jsonb")
+        conn.execute("CREATE TABLE IF NOT EXISTS forecast_events (event_date date PRIMARY KEY, name text NOT NULL, adjustment_percent integer NOT NULL CHECK(adjustment_percent BETWEEN -100 AND 300))")
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
@@ -194,6 +195,34 @@ def forecast_sample(rows, current):
         return matching, "same_weekday_mean_56", current-timedelta(days=56)
     return [row for row in rows if row[0]>=current-timedelta(days=14)], "observed_day_mean_14", current-timedelta(days=14)
 
+class ForecastEvent(BaseModel):
+    name: str = Field(min_length=1,max_length=120)
+    adjustment_percent: int = Field(ge=-100,le=300,strict=True)
+
+@app.put("/api/admin/forecast-event")
+def save_forecast_event(day: Date, value: ForecastEvent, request: Request):
+    if request.headers.get("x-dining-confirm")!="save-forecast-event":
+        raise HTTPException(400,"Confirmation required")
+    if not value.name.strip():
+        raise HTTPException(422,"Event name required")
+    with db() as conn:
+        conn.execute("INSERT INTO forecast_events(event_date,name,adjustment_percent) VALUES (%s,%s,%s) ON CONFLICT(event_date) DO UPDATE SET name=EXCLUDED.name,adjustment_percent=EXCLUDED.adjustment_percent",(day,value.name.strip(),value.adjustment_percent))
+    return {"saved":True}
+
+@app.get("/api/admin/forecast-event")
+def get_forecast_event(day: Date):
+    with db() as conn:
+        row=conn.execute("SELECT name,adjustment_percent FROM forecast_events WHERE event_date=%s",(day,)).fetchone()
+    return {"event":dict(zip(("name","adjustment_percent"),row)) if row else None}
+
+@app.delete("/api/admin/forecast-event")
+def delete_forecast_event(day: Date, request: Request):
+    if request.headers.get("x-dining-confirm")!="delete-forecast-event":
+        raise HTTPException(400,"Confirmation required")
+    with db() as conn:
+        conn.execute("DELETE FROM forecast_events WHERE event_date=%s",(day,))
+    return {"deleted":True}
+
 @app.get("/api/forecast")
 def demand_forecast():
     current=today()
@@ -206,11 +235,16 @@ def demand_forecast():
             WHERE s.meal_date >= %s AND s.meal_date < %s
             AND r.meal_date IS NULL
             GROUP BY s.meal_date ORDER BY s.meal_date""",(start,current)).fetchall()
+        event=conn.execute("SELECT name,adjustment_percent FROM forecast_events WHERE event_date=%s",(current+timedelta(days=1),)).fetchone()
     rows,method,start=forecast_sample(rows,current)
+    meals=forecast_meals(rows)
+    for meal in meals.values():
+        base=meal["estimate"]
+        meal["adjusted_estimate"]=(base*(100+(event[1] if event else 0))+50)//100 if base is not None else None
     return {"target_date":str(current+timedelta(days=1)),"window_start":str(start),
             "window_end":str(current-timedelta(days=1)),"sample_days":len(rows),
             "observed_dates":[str(row[0]) for row in rows],"minimum_sample_days":3,
-            "scope":"all_recorded_requests","method":method,"meals":forecast_meals(rows)}
+            "scope":"all_recorded_requests","method":method,"meals":meals,"event":dict(zip(("name","adjustment_percent"),event)) if event else None}
 
 class MenuClassification(BaseModel):
     breakfast: Literal["unclassified","vegetarian","non_vegetarian","mixed"] = "unclassified"
