@@ -97,6 +97,16 @@ async def admin_guard(request, call_next):
         if not await run_in_threadpool(portal_enabled,"kiosk"):
             return portal_disabled_response()
         return await call_next(request)
+    if path in ("/api/vendor-menu/login","/api/vendor-menu/logout","/api/vendor-menu/status"):
+        if not await run_in_threadpool(portal_enabled,"vendor"):
+            return portal_disabled_response()
+        if (method,path) not in {("POST","/api/vendor-menu/login"),("POST","/api/vendor-menu/logout"),("GET","/api/vendor-menu/status")}:
+            return JSONResponse({"detail":"Not found"},status_code=404)
+        if method=="POST" and request.headers.get("origin")!=ADMIN_ORIGIN:
+            return JSONResponse({"detail":"Invalid origin"},status_code=403)
+        response=await call_next(request)
+        response.headers["Cache-Control"]="no-store"
+        return response
     portal = None
     scoped = False
     parts = path.split("/")
@@ -112,7 +122,7 @@ async def admin_guard(request, call_next):
         return portal_disabled_response(page=not scoped)
     public = (method,path) in PUBLIC_ROUTES or (portal in ("kiosk","employee","vendor") and (method=="GET" or (scoped and portal in ("kiosk","employee") and method=="POST")))
     if not public:
-        if not await run_in_threadpool(authenticated, request):
+        if not (await run_in_threadpool(authenticated, request) or (scoped and portal=="vendor" and method=="PUT" and target=="/api/menu" and await run_in_threadpool(vendor_menu_authenticated,request))):
             if method == "GET" and path in ("/", "/admin", "/hr"):
                 return RedirectResponse("/login", status_code=303)
             return JSONResponse({"detail":"Authentication required"}, status_code=401)
@@ -460,6 +470,9 @@ def migrate_reset():
         for portal in PORTALS:
             conn.execute("INSERT INTO portal_settings(portal) VALUES (%s) ON CONFLICT DO NOTHING",(portal,))
         conn.execute("CREATE TABLE IF NOT EXISTS admin_account (id integer PRIMARY KEY CHECK(id=1), password_hash text NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS vendor_menu_account (id integer PRIMARY KEY CHECK(id=1), password_hash text NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS vendor_menu_sessions (token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS vendor_menu_attempts (attempted_at timestamptz NOT NULL DEFAULT now())")
         conn.execute("CREATE TABLE IF NOT EXISTS admin_sessions (token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS admin_attempts (attempted_at timestamptz NOT NULL DEFAULT now())")
         conn.execute("SELECT pg_advisory_xact_lock(482017)")
@@ -927,3 +940,60 @@ def attendance_all(day: str = ""):
     if selected != today:
         essl.refresh(selected)
     return essl.snapshot(selected)
+
+
+# DIN-MNU-002: independent menu-only vendor credential.
+VENDOR_MENU_COOKIE="dining_vendor_menu"
+
+def vendor_menu_authenticated(request):
+    token=request.cookies.get(VENDOR_MENU_COOKIE,"")
+    if not token or len(token)>128:
+        return False
+    with db() as conn:
+        return conn.execute("SELECT 1 FROM vendor_menu_sessions WHERE token_hash=%s AND expires_at>now()",(token_digest(token),)).fetchone() is not None
+
+class VendorMenuPassword(BaseModel):
+    password: str = Field(min_length=12,max_length=256)
+
+@app.put("/api/admin/vendor-menu-password")
+def set_vendor_menu_password(value: VendorMenuPassword):
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482027)")
+        conn.execute("INSERT INTO vendor_menu_account(id,password_hash) VALUES (1,%s) ON CONFLICT(id) DO UPDATE SET password_hash=excluded.password_hash",(password_hasher.hash(value.password),))
+        conn.execute("DELETE FROM vendor_menu_sessions")
+        conn.execute("DELETE FROM vendor_menu_attempts")
+    return {"ok":True}
+
+@app.get("/api/vendor-menu/status")
+def vendor_menu_status(request: Request):
+    return {"authorized":vendor_menu_authenticated(request) or authenticated(request)}
+
+@app.post("/api/vendor-menu/login")
+def vendor_menu_login(value: VendorMenuPassword):
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482027)")
+        conn.execute("DELETE FROM vendor_menu_attempts WHERE attempted_at<now()-interval '5 minutes'")
+        if conn.execute("SELECT count(*) FROM vendor_menu_attempts").fetchone()[0]>=10:
+            return JSONResponse({"detail":"Try again in five minutes"},status_code=429)
+        row=conn.execute("SELECT password_hash FROM vendor_menu_account WHERE id=1").fetchone()
+        try:
+            valid=bool(row and password_hasher.verify(row[0],value.password))
+        except VerificationError:
+            valid=False
+        if not valid:
+            conn.execute("INSERT INTO vendor_menu_attempts DEFAULT VALUES")
+            return JSONResponse({"detail":"Invalid vendor menu password"},status_code=401)
+        token=secrets.token_urlsafe(32)
+        conn.execute("DELETE FROM vendor_menu_sessions WHERE expires_at<=now()")
+        conn.execute("INSERT INTO vendor_menu_sessions VALUES (%s,now()+interval '8 hours')",(token_digest(token),))
+    response=JSONResponse({"ok":True})
+    response.set_cookie(VENDOR_MENU_COOKIE,token,max_age=28800,secure=True,httponly=True,samesite="strict",path="/")
+    return response
+
+@app.post("/api/vendor-menu/logout")
+def vendor_menu_logout(request: Request):
+    with db() as conn:
+        conn.execute("DELETE FROM vendor_menu_sessions WHERE token_hash=%s",(token_digest(request.cookies.get(VENDOR_MENU_COOKIE,"")),))
+    response=JSONResponse({"ok":True})
+    response.delete_cookie(VENDOR_MENU_COOKIE,path="/",secure=True,httponly=True,samesite="strict")
+    return response
