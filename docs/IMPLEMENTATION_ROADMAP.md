@@ -202,3 +202,6 @@ Standalone backend/vendor_identity.py and migrations/multi_vendor/002_identity.s
 
 ## DIN-KSK-001 — Parallel consumption and requirements
 Kiosk presents separate consumption and requirements controls without a mode toggle. Existing global advance cutoff determines whether requirements target today or tomorrow; individual meal cutoffs still determine consumption availability. Existing UUID pending submission, retry, confirmation and endpoints retained. One pending transaction at a time; successful confirmation clears selections for next employee. No database or authentication changes. JavaScript syntax checked; manual server acceptance pending: after advance cutoff confirm today's eligible consumption and tomorrow's requests separately, verify dates/counts, retry and midnight rollover. No CI gate requested for this change.
+
+### DIN-KSK-001A/B — Kiosk visual correction
+Reuse original meal card markup, separate dated menus, responsive lanes, content-driven heights, readable disabled menus and sticky enabled confirmation. User screenshot confirmed menu rendering but excessive stretching. Manual visual and submission acceptance pending; no CI gate.
