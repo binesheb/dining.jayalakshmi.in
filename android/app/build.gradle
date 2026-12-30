@@ -2,13 +2,14 @@ plugins { id 'com.android.application' }
 android {
  namespace 'in.jayalakshmi.dining'
  compileSdk 35
- defaultConfig { applicationId 'in.jayalakshmi.dining'; minSdk 26; targetSdk 35; versionCode 3; versionName '0.0.3' }
+ defaultConfig { applicationId 'in.jayalakshmi.dining'; minSdk 26; targetSdk 35; versionCode 4; versionName '0.0.4' }
  flavorDimensions 'audience'
  productFlavors {
-  admin { dimension 'audience'; applicationIdSuffix '.admin'; versionCode 1; versionName '0.0.1'; manifestPlaceholders = [appLabel: 'Jayalakshmi Dining Admin', homePath: '/'] }
-  kiosk { dimension 'audience'; manifestPlaceholders = [appLabel: 'Jayalakshmi Dining', homePath: '/kiosk'] }
-  employee { dimension 'audience'; applicationIdSuffix '.employee'; versionCode 3; versionName '0.0.3'; manifestPlaceholders = [appLabel: 'Jayalakshmi Dining Employee', homePath: '/kiosk'] }
-  vendor { dimension 'audience'; applicationIdSuffix '.vendor'; manifestPlaceholders = [appLabel: 'Jayalakshmi Dining Vendor', homePath: '/vendor'] }
+  admin { dimension 'audience'; applicationIdSuffix '.admin'; versionCode 2; versionName '0.0.2'; manifestPlaceholders = [appLabel: 'Admin', homePath: '/'] }
+  kiosk { dimension 'audience'; manifestPlaceholders = [appLabel: 'Kiosk', homePath: '/kiosk'] }
+  employee { dimension 'audience'; applicationIdSuffix '.employee'; versionCode 4; versionName '0.0.4'; manifestPlaceholders = [appLabel: 'Employee', homePath: '/kiosk'] }
+  hr { dimension 'audience'; applicationIdSuffix '.hr'; versionCode 1; versionName '0.0.1'; manifestPlaceholders = [appLabel: 'HR', homePath: '/hr'] }
+  vendor { dimension 'audience'; applicationIdSuffix '.vendor'; manifestPlaceholders = [appLabel: 'Vendor', homePath: '/vendor'] }
  }
  signingConfigs { release { if (System.getenv('KEYSTORE_PATH')) { storeFile file(System.getenv('KEYSTORE_PATH')); storePassword System.getenv('KEYSTORE_PASSWORD'); keyAlias System.getenv('KEY_ALIAS'); keyPassword System.getenv('KEY_PASSWORD') } } }
  buildTypes { release { signingConfig signingConfigs.release } }
