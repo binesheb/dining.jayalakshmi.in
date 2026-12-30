@@ -44,7 +44,7 @@ const root=document.getElementById("multi-overview"),scope=document.getElementBy
 const keys=["breakfast","lunch","evening_snacks","dinner"],names=["Breakfast","Lunch","Evening snacks","Dinner"];
 const section=document.createElement("section");section.className="tile";section.id="command-centre";
 section.innerHTML='<h1>Dining Overview</h1><p role="status" id="cc-status">Loading selected scope…</p><div class="grid" id="cc-kpis"></div><h2>Meal distribution</h2><div id="cc-meals"></div><p class="muted">Requested and consumed are separate event totals, not unique employees. Unassigned records are excluded from location totals.</p><button type="button" id="cc-export" disabled>Export selected report (CSV for Excel)</button>';
-root.before(section);
+document.getElementById('admin-panel-0').append(section);
 const status=section.querySelector("#cc-status"),kpis=section.querySelector("#cc-kpis"),meals=section.querySelector("#cc-meals"),exportButton=section.querySelector("#cc-export");let generation=0,report=null;
 const valid=n=>Number.isSafeInteger(n)&&n>=0;
 function sum(rows,field,key){const values=rows.map(r=>key?r[field]?.[key]:r[field]);return values.length&&values.every(valid)?values.reduce((a,b)=>a+b,0):null}
