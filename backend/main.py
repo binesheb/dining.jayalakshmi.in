@@ -177,6 +177,33 @@ def vendor():
     return HTMLResponse(Path("/app/website/vendor.html").read_text(), headers={"Cache-Control":"no-store"})
 
 MENU_FIELDS=("breakfast","lunch","evening_snacks","dinner")
+def forecast_meals(rows):
+    result={}
+    for i,key in enumerate(MENU_FIELDS):
+        values=[int(row[i+1]) for row in rows]
+        n=len(values)
+        result[key]={"estimate":(2*sum(values)+n)//(2*n) if n>=3 else None,
+                     "average":round(sum(values)/n,2) if n else None,
+                     "minimum":min(values) if n else None,"maximum":max(values) if n else None}
+    return result
+
+@app.get("/api/forecast")
+def demand_forecast():
+    current=today()
+    start=current-timedelta(days=14)
+    with db() as conn:
+        rows=conn.execute("""SELECT s.meal_date,
+            count(*) FILTER (WHERE s.breakfast),count(*) FILTER (WHERE s.lunch),
+            count(*) FILTER (WHERE s.evening_snacks),count(*) FILTER (WHERE s.dinner)
+            FROM submissions s LEFT JOIN counter_resets r ON r.meal_date=s.meal_date
+            WHERE s.meal_date >= %s AND s.meal_date < %s
+            AND s.created_at > COALESCE(r.reset_at,'-infinity'::timestamptz)
+            GROUP BY s.meal_date ORDER BY s.meal_date""",(start,current)).fetchall()
+    return {"target_date":str(current+timedelta(days=1)),"window_start":str(start),
+            "window_end":str(current-timedelta(days=1)),"sample_days":len(rows),
+            "observed_dates":[str(row[0]) for row in rows],"minimum_sample_days":3,
+            "scope":"all_recorded_requests","method":"observed_day_mean_14","meals":forecast_meals(rows)}
+
 class MenuClassification(BaseModel):
     breakfast: Literal["unclassified","vegetarian","non_vegetarian","mixed"] = "unclassified"
     lunch: Literal["unclassified","vegetarian","non_vegetarian","mixed"] = "unclassified"
