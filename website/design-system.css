@@ -114,3 +114,40 @@ main #menu-preview summary{padding-block:0}
 main #menu-preview dl{margin:6px 0}
 main #menu-preview dd{margin:0 0 6px}
 @media(max-width:600px){:root{--density-gap:6px;--density-pad:10px;--density-section:8px}main .header-tools{gap:4px}main .grid .number{font-size:30px}main .food-line{font-size:.85rem}}
+
+/* DIN-UI-009 shared portal components */
+:root{--ui-radius:12px;--ui-control:48px;--ui-gap:8px;--ui-focus:#518bc4;--ui-danger:#b91c1c;--ui-primary:#24643a;--ui-primary-text:#fff}
+:root[data-theme=dark]{--ui-danger:#fca5a5;--ui-primary:#a6d9b5;--ui-primary-text:#14251a}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-danger:#fca5a5;--ui-primary:#a6d9b5;--ui-primary-text:#14251a}}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+main header>div:first-child{min-width:0;overflow-wrap:anywhere}
+main header strong{font-size:clamp(15px,2vw,19px);letter-spacing:.045em}
+main header small{font-size:12px}
+main h3{font-size:16px;line-height:1.35;margin:8px 0 4px}
+main form{min-width:0}
+main form label{font-size:14px;font-weight:550;overflow-wrap:anywhere}
+main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){border:1px solid var(--border);border-radius:var(--ui-radius);background:var(--surface);color:var(--ink);padding:10px;max-width:100%;font:inherit;font-size:16px}
+main form :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){width:100%}
+main :is(input[type=checkbox],input[type=radio]){accent-color:var(--ui-primary)}
+main button:not(.meal):not(.theme-toggle):not(.header-logout):not(.action):not([role=tab]){border-radius:var(--ui-radius);max-width:100%;white-space:normal;overflow-wrap:anywhere}
+main form button[type=submit],main .action{background:var(--ui-primary);color:var(--ui-primary-text);border:1px solid transparent;font-weight:600}
+main :is(button,a,input,select,textarea,summary):focus-visible{outline:3px solid var(--ui-focus);outline-offset:2px}
+main :is(button,input,select,textarea):disabled{opacity:.55;cursor:not-allowed}
+main :is(.admin-tabs,.hr-tabs,.vendor-nav){gap:4px;min-width:0}
+main :is(.admin-tabs,.hr-tabs,.vendor-nav) button{min-height:var(--ui-control);min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:14px}
+main [role=tab][aria-selected=true]{background:var(--surface);color:var(--ink);font-weight:650}
+main [role=status]{overflow-wrap:anywhere}
+main p[role=status]:empty{display:none}
+main table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+main :is(th,td){padding:8px;text-align:left;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+main .table-scroll{max-width:100%;overflow-x:auto}
+main .header-logout{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:48px;min-height:48px;padding:0 12px;border:1px solid var(--ui-danger);border-radius:var(--ui-radius);background:transparent;color:var(--ui-danger);font:inherit;font-weight:600;cursor:pointer;flex-shrink:0}
+main .header-logout:hover{background:var(--track)}
+main #logout-feedback{color:var(--ui-danger);font-size:13px;flex-basis:100%}
+body[data-portal=login] main{max-width:440px;margin:clamp(16px,8vh,80px) auto 0}
+body[data-portal=login] header{border-bottom:1px solid var(--border);padding-bottom:12px}
+body[data-portal=login] .tile{padding:20px!important;background:var(--surface);border:1px solid var(--border)}
+body[data-portal=login] form{display:grid;gap:8px}
+body[data-portal=login] form button{margin-top:8px}
+@media(max-width:480px){main .header-logout span{display:none}main .header-logout{padding:0;width:48px}main :is(.admin-tabs,.hr-tabs,.vendor-nav) button{font-size:12px}main form label{display:block}main .header-tools{gap:6px}}
+@media(max-width:359px){main header .header-tools{flex-wrap:wrap}main :is(.admin-tabs,.hr-tabs){grid-template-columns:repeat(2,minmax(0,1fr))!important}}
