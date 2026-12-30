@@ -67,3 +67,50 @@ main .vendor-nav button{min-width:0;white-space:normal;overflow-wrap:anywhere}
 }
 @media(max-width:359px){main .grid{grid-template-columns:minmax(0,1fr)}main .menu-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(orientation:landscape) and (max-height:500px){body main{padding-top:max(8px,env(safe-area-inset-top))}main header{position:static}main .action{position:static}}
+
+/* DIN-UI-005 compact density: content-driven height, not smaller touch targets */
+:root{--density-gap:8px;--density-pad:12px;--density-section:12px}
+body main{padding-top:max(10px,env(safe-area-inset-top));padding-bottom:max(16px,env(safe-area-inset-bottom))}
+main header{padding-bottom:8px;gap:8px;margin-bottom:8px}
+main h1{font-size:clamp(21px,3.5vw,30px);line-height:1.2;margin:8px 0 4px}
+main h2{font-size:clamp(17px,2.4vw,21px);line-height:1.25;margin:0 0 8px}
+main p{margin:4px 0 8px;line-height:1.4}
+main .heading{margin:8px 0 10px;padding:0;gap:8px}
+main .grid{gap:var(--density-gap);margin-block:8px}
+main .tile,main section.tile[style],main details.tile[style]{padding:var(--density-pad)!important;margin-block:var(--density-gap);border-radius:14px}
+main .grid>.tile{margin:0;min-height:0}
+main .grid .number{font-size:clamp(27px,4vw,40px);line-height:1.12;margin:3px 0}
+main .line{gap:6px}
+main .meal{min-height:48px!important;align-self:stretch}
+main .meal .name{margin:4px 0 2px;line-height:1.2}
+main .meal .symbol{font-size:24px}
+main .meal .menu-text,main .menu-text{margin-top:5px;padding-top:5px}
+main .food-list{margin-top:4px}
+main .food-line{padding:4px 0;line-height:1.3;gap:7px}
+main .food-allergen{margin-top:1px;line-height:1.25}
+main .history-controls,main .actions{margin-block:8px;gap:6px;padding-block:0}
+main .track{height:6px;margin:4px 0 9px}
+main .distribution-label{margin:0;gap:4px 8px}
+main .information-note,main .vendor-note{margin:4px 0 8px}
+main .attendance-card{padding:9px;gap:2px}
+main #attendance-locations,main #attendance-admin{gap:8px;margin:8px 0}
+main .timeline-entry{padding-block:7px}
+main .menu-editor .menu-tabs{margin:6px 0;gap:3px}
+main .menu-item-panel{gap:5px}
+main .menu-editor .menu-item-row{padding:0 8px}
+main .menu-item-row summary{min-height:48px}
+main .menu-item-row .item-fields{padding:4px 0 8px;gap:6px}
+main .menu-editor label{margin-block:4px}
+main .menu-editor textarea:not([hidden]){min-height:64px}
+main .menu-editor .item-actions{gap:4px}
+main .action{margin-top:8px;padding:10px 14px;min-height:48px}
+main #status:empty,main #menu-status:empty,main #announcement-status:empty,main #forecast-event-status:empty{min-height:0!important;padding:0!important;margin:0!important;border:0!important}
+main #status:not(:empty){min-height:0;padding:6px;margin:4px 0}
+main footer{margin-top:10px;padding-top:4px}
+main .cutoff-countdown,main .service-mode{margin-top:3px;line-height:1.3}
+main #collection-date{margin:3px 0}
+main #collection-instruction{margin:3px 0 0}
+main #menu-preview summary{padding-block:0}
+main #menu-preview dl{margin:6px 0}
+main #menu-preview dd{margin:0 0 6px}
+@media(max-width:600px){:root{--density-gap:6px;--density-pad:10px;--density-section:8px}main .header-tools{gap:4px}main .grid .number{font-size:30px}main .food-line{font-size:.85rem}}
