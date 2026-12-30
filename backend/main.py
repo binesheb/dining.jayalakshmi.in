@@ -342,6 +342,51 @@ def verified_showroom(conn,request):
     row=conn.execute("SELECT showroom FROM kiosk_credentials WHERE token_hash=%s AND enabled AND paired FOR SHARE",(token_digest(token),)).fetchone()
     return row[0] if row else None
 
+
+class Reconciliation(BaseModel):
+    device_id: UUID
+    start_day: Date
+    end_day: Date
+    expected_requests: int = Field(ge=0,strict=True)
+    expected_consumption: int = Field(ge=0,strict=True)
+    confirm: Literal["CONFIRM PVM ORIGIN"]
+
+@app.get("/api/admin/reconciliation")
+def reconciliation_candidates():
+    with db() as conn:
+        rows=conn.execute("""SELECT device_id,min(day),max(day),sum(requests),sum(consumption) FROM (
+          SELECT device_id,meal_date AS day,count(*) AS requests,0 AS consumption FROM submissions WHERE showroom IS NULL GROUP BY device_id,meal_date
+          UNION ALL SELECT device_id,service_date,0,count(*) FROM meal_consumption WHERE showroom IS NULL GROUP BY device_id,service_date
+        ) x GROUP BY device_id ORDER BY max(day) DESC""").fetchall()
+    return {"devices":[{"device_id":str(r[0]),"start_day":str(r[1]),"end_day":str(r[2]),"requests":int(r[3]),"consumption":int(r[4])} for r in rows]}
+
+@app.post("/api/admin/reconciliation")
+def reconcile_pvm(value: Reconciliation):
+    if value.start_day>value.end_day or value.end_day>today()+timedelta(days=1):
+        raise HTTPException(422,"Invalid date range")
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482016)")
+        args=(value.device_id,value.start_day,value.end_day)
+        req=conn.execute("SELECT id FROM submissions WHERE showroom IS NULL AND device_id=%s AND meal_date BETWEEN %s AND %s",args).fetchall()
+        con=conn.execute("SELECT id FROM meal_consumption WHERE showroom IS NULL AND device_id=%s AND service_date BETWEEN %s AND %s",args).fetchall()
+        if (len(req),len(con))!=(value.expected_requests,value.expected_consumption):
+            raise HTTPException(409,"Candidate counts changed; refresh and review")
+        if not req and not con:
+            return {"requests":0,"consumption":0}
+        audit=conn.execute("INSERT INTO showroom_reconciliation(device_id,showroom,start_day,end_day,requests,consumption) VALUES (%s,'PVM',%s,%s,%s,%s) RETURNING id",(*args,len(req),len(con))).fetchone()[0]
+        for kind,table,rows in (("request","submissions",req),("consumption","meal_consumption",con)):
+            ids=[r[0] for r in rows]
+            if ids:
+                conn.execute("INSERT INTO showroom_reconciliation_rows(audit_id,kind,event_id) SELECT %s,%s,unnest(%s::uuid[])",(audit,kind,ids))
+                conn.execute("UPDATE "+table+" SET showroom='PVM' WHERE showroom IS NULL AND id=ANY(%s)",(ids,))
+    return {"requests":len(req),"consumption":len(con),"audit_id":audit}
+
+@app.get("/api/admin/reconciliation/audit")
+def reconciliation_audit():
+    with db() as conn:
+        rows=conn.execute("SELECT id,device_id,showroom,start_day,end_day,requests,consumption,changed_at,actor FROM showroom_reconciliation ORDER BY id DESC LIMIT 100").fetchall()
+    return {"events":[dict(zip(("id","device_id","showroom","start_day","end_day","requests","consumption","changed_at","actor"),r)) for r in rows]}
+
 @app.get("/api/hr/meals")
 def hr_meals(request: Request,day: Date,showroom: str="*"):
     allowed=request.state.hr[1]
@@ -396,6 +441,8 @@ def migrate_reset():
         conn.execute("ALTER TABLE meal_consumption ADD COLUMN IF NOT EXISTS showroom text")
         conn.execute("CREATE INDEX IF NOT EXISTS submissions_showroom_date ON submissions(showroom,meal_date)")
         conn.execute("CREATE INDEX IF NOT EXISTS consumption_showroom_date ON meal_consumption(showroom,service_date)")
+        conn.execute("CREATE TABLE IF NOT EXISTS showroom_reconciliation (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,device_id uuid NOT NULL,showroom text NOT NULL,start_day date NOT NULL,end_day date NOT NULL,requests bigint NOT NULL,consumption bigint NOT NULL,changed_at timestamptz NOT NULL DEFAULT now(),actor text NOT NULL DEFAULT 'admin')")
+        conn.execute("CREATE TABLE IF NOT EXISTS showroom_reconciliation_rows (audit_id bigint REFERENCES showroom_reconciliation(id),kind text NOT NULL,event_id uuid NOT NULL,PRIMARY KEY(kind,event_id))")
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
