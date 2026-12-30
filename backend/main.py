@@ -24,10 +24,48 @@ def migrate_reset():
         conn.execute('CREATE INDEX IF NOT EXISTS reset_events_date_time ON reset_events(meal_date,created_at DESC)')
         conn.execute('CREATE INDEX IF NOT EXISTS submissions_date_time ON submissions(meal_date,created_at DESC)')
         conn.execute("CREATE TABLE IF NOT EXISTS daily_menus (meal_date date PRIMARY KEY, breakfast text NOT NULL, lunch text NOT NULL, evening_snacks text NOT NULL, dinner text NOT NULL, updated_at timestamptz NOT NULL DEFAULT clock_timestamp())")
+        conn.execute("CREATE TABLE IF NOT EXISTS dining_announcements (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, message text NOT NULL, showroom text NOT NULL, starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, revoked boolean NOT NULL DEFAULT false, CHECK(ends_at>starts_at))")
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
     return datetime.now(ZoneInfo("Asia/Kolkata")).date()
+class Announcement(BaseModel):
+    message: str = Field(min_length=1,max_length=500)
+    showroom: str = Field(pattern=r"^(ALL|[A-Z][A-Z0-9]{1,11})$")
+    starts_at: datetime
+    ends_at: datetime
+
+@app.get("/api/announcements")
+def active_announcements(showroom: str = Query(pattern=r"^[A-Z][A-Z0-9]{1,11}$")):
+    with db() as conn:
+        rows=conn.execute("SELECT id,message,showroom,starts_at,ends_at FROM dining_announcements WHERE NOT revoked AND showroom IN ('ALL',%s) AND starts_at<=now() AND ends_at>now() ORDER BY starts_at DESC,id DESC LIMIT 20",(showroom,)).fetchall()
+    return {"announcements":[dict(zip(("id","message","showroom","starts_at","ends_at"),row)) for row in rows]}
+
+@app.get("/api/admin/announcements")
+def list_announcements():
+    with db() as conn:
+        rows=conn.execute("SELECT id,message,showroom,starts_at,ends_at,revoked FROM dining_announcements ORDER BY id DESC LIMIT 100").fetchall()
+    return {"announcements":[dict(zip(("id","message","showroom","starts_at","ends_at","revoked"),row)) for row in rows]}
+
+@app.post("/api/admin/announcements")
+def create_announcement(value: Announcement, request: Request):
+    if request.headers.get("x-dining-confirm")!="save-announcement":
+        raise HTTPException(400,"Confirmation required")
+    if not value.message.strip() or value.starts_at.utcoffset() is None or value.ends_at.utcoffset() is None or value.ends_at<=value.starts_at:
+        raise HTTPException(422,"Invalid message or publication window")
+    with db() as conn:
+        row=conn.execute("INSERT INTO dining_announcements(message,showroom,starts_at,ends_at) VALUES (%s,%s,%s,%s) RETURNING id",(value.message.strip(),value.showroom,value.starts_at,value.ends_at)).fetchone()
+    return {"id":row[0]}
+
+@app.delete("/api/admin/announcements/{announcement_id}")
+def revoke_announcement(announcement_id: int, request: Request):
+    if request.headers.get("x-dining-confirm")!="revoke-announcement":
+        raise HTTPException(400,"Confirmation required")
+    with db() as conn:
+        row=conn.execute("UPDATE dining_announcements SET revoked=true WHERE id=%s RETURNING id",(announcement_id,)).fetchone()
+        if not row: raise HTTPException(404,"Announcement not found")
+    return {"revoked":True}
+
 class Submission(BaseModel):
     id: UUID
     device_id: UUID
