@@ -124,7 +124,7 @@ async def admin_guard(request, call_next):
     public = (method,path) in PUBLIC_ROUTES or (portal in ("kiosk","employee","vendor") and (method=="GET" or (scoped and portal in ("kiosk","employee") and method=="POST")))
     if not public:
         if not (await run_in_threadpool(authenticated, request) or (scoped and portal=="vendor" and method=="PUT" and target=="/api/menu" and await run_in_threadpool(vendor_menu_authenticated,request))):
-            if method == "GET" and path in ("/", "/admin", "/hr"):
+            if method == "GET" and path in ("/", "/admin", "/admin/manage", "/hr"):
                 return RedirectResponse("/login", status_code=303)
             return JSONResponse({"detail":"Authentication required"}, status_code=401)
         if method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("origin") != ADMIN_ORIGIN:
@@ -663,6 +663,52 @@ def counts(day: Date | None = None):
 def index():
     return HTMLResponse(Path("/app/website/index.html").read_text(), headers={"Cache-Control":"no-store"})
 
+@app.get("/admin/manage", response_class=HTMLResponse)
+def management():
+    return HTMLResponse(Path("/app/website/management.html").read_text(), headers={"Cache-Control":"no-store"})
+
+
+@app.get("/assets/dashboard.css")
+def dashboard_css():
+    from fastapi.responses import FileResponse
+    return FileResponse("/app/website/dashboard.css", media_type="text/css")
+
+
+@app.get("/assets/dashboard.js")
+def dashboard_js():
+    from fastapi.responses import FileResponse
+    return FileResponse("/app/website/dashboard.js", media_type="application/javascript")
+
+
+def dashboard_snapshot(day, showroom, days):
+    from backend.dashboard import read_snapshot
+    if day < Date(2000,1,1) or day > today()+timedelta(days=1):
+        raise HTTPException(422,"Reporting date out of range")
+    registry=showroom_registry()
+    if showroom!="*" and showroom not in [r["code"] for r in registry]:
+        raise HTTPException(404,"Unknown showroom")
+    attendance=attendance_all(str(day))
+    with db() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        return read_snapshot(conn,registry,day,showroom,days,attendance)
+
+
+@app.get("/api/admin/dashboard")
+def dashboard(day: Date, showroom: str="*", days: int=Query(7,ge=1,le=30)):
+    return dashboard_snapshot(day,showroom,days)
+
+
+@app.get("/api/admin/dashboard.xlsx")
+def dashboard_xlsx(day: Date, showroom: str="*", days: int=Query(7,ge=1,le=30)):
+    from backend.dashboard import workbook
+    from fastapi.responses import Response
+    snapshot=dashboard_snapshot(day,showroom,days)
+    import re
+    scope="all" if showroom=="*" else re.sub(r"[^A-Za-z0-9_-]","_",showroom)[:30]
+    return Response(workbook(snapshot),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition":f'attachment; filename="dining-{day}-{scope}.xlsx"' })
+
+
 @app.get("/kiosk", response_class=HTMLResponse)
 def kiosk():
     return HTMLResponse(Path("/app/website/kiosk.html").read_text(), headers={"Cache-Control":"no-store"})
@@ -1147,3 +1193,4 @@ def vendor_menu_logout(request: Request):
     response=JSONResponse({"ok":True})
     response.delete_cookie(VENDOR_MENU_COOKIE,path="/",secure=True,httponly=True,samesite="strict")
     return response
+

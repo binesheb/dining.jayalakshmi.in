@@ -1,0 +1,48 @@
+name: Unified dashboard verification
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/dashboard.py'
+      - 'backend/main.py'
+      - 'website/index.html'
+      - 'website/management.html'
+      - 'website/dashboard.*'
+      - 'tests/*dashboard*'
+      - '.github/workflows/dashboard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: dashboard_ci
+          POSTGRES_PASSWORD: synthetic_only
+          POSTGRES_DB: dashboard_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dashboard_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DASHBOARD_TEST_DSN: postgresql://dashboard_ci:synthetic_only@localhost:5432/dashboard_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt httpx openpyxl playwright
+      - run: python -m unittest tests.test_dashboard
+      - run: python -m tests.dashboard_postgres
+      - run: python -m tests.dashboard_auth
+      - run: node --check website/dashboard.js
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m tests.dashboard_browser
+      - run: docker build -t dining-dashboard-ci .

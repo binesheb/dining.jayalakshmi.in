@@ -215,3 +215,9 @@ Reuse original meal card markup, separate dated menus, responsive lanes, content
 - [ ] Validate existing paired kiosk scope vs unpaired global fallback, settings inheritance and reset. Confirm both lanes at 16:30, exact per-meal transitions and card removal, no layout stretching or overflow on kiosk/phone/tablet; verify tomorrow's four requirements remain visible after each today's expiry.
 - [ ] Confirm accepted consumption before expiry, rejected new entry at expiry, lost-response same-ID retry after expiry (one row only), new prior-date rejection, midnight rollover, failed network/pending recovery, and unchanged report totals except explicit recorded events.
 - [ ] Verify admin correction authorization, reason audit, duplicate-id retry and date/showroom scope; confirm no historical records deleted. Actual PostgreSQL/Chromium tests unavailable locally; optional Playwright test in tests/kiosk_meal_windows_browser.py, API double tests in tests/meal_window_api.py, DOM-state checks in tests/kiosk_meal_windows_dom.cjs, policy tests in tests/test_meal_windows.py. Physical kiosk visual acceptance remains open.
+
+
+## JFMS-DASH-001–008 — Unified dashboard
+- Rewritten admin reporting screen and shared scoped read-only snapshot; native XLSX; existing operational controls retained under authenticated management.
+- Local syntax and unit tests passed. Dedicated CI covers PostgreSQL, authorization, responsive browser and Docker build; verify the actual run before production update.
+- Production: back up data; run approved update; verify admin, kiosk, HR, vendor, existing menu editing, and live HRONE attendance. Optional multi-vendor schema remains independently controlled.
