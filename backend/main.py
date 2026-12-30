@@ -15,7 +15,7 @@ from pathlib import Path
 app = FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 
 import secrets
-import time
+import base64
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -130,10 +130,10 @@ def migrate_reset():
         conn.execute("CREATE TABLE IF NOT EXISTS admin_attempts (attempted_at timestamptz NOT NULL DEFAULT now())")
         conn.execute("SELECT pg_advisory_xact_lock(482017)")
         if not conn.execute("SELECT 1 FROM admin_account WHERE id=1").fetchone():
-            initial=os.environ.get("DINING_ADMIN_PASSWORD","")
+            initial=os.environ.get("DINING_ADMIN_HASH_B64","")
             if not initial:
                 raise RuntimeError("Admin bootstrap password required")
-            conn.execute("INSERT INTO admin_account VALUES (1,%s)",(password_hasher.hash(initial),))
+            conn.execute("INSERT INTO admin_account VALUES (1,%s)",(base64.b64decode(initial,validate=True).decode(),))
         conn.execute("CREATE TABLE IF NOT EXISTS collection_settings (id integer PRIMARY KEY CHECK(id=1), cutoff text NOT NULL)")
         conn.execute("INSERT INTO collection_settings VALUES (1,'18:30') ON CONFLICT DO NOTHING")
         conn.execute("ALTER TABLE collection_settings ADD COLUMN IF NOT EXISTS confirmation_sound boolean NOT NULL DEFAULT false")
