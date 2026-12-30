@@ -365,6 +365,24 @@ def showroom_overview(day: Date,showroom: str="*"):
         con.setdefault(code,dict.fromkeys(MENU_FIELDS,0))[meal]=n
     return {"date":str(day),"showrooms":[dict(r,attendance=attendance.get("counts",{}).get(r["code"]) if live else None,requested=req.get(r["code"]),consumed=con.get(r["code"])) for r in registry if r["code"] in scope],"unassigned":{"request_records":unassigned[0],"consumption_records":unassigned[1]} if showroom=="*" else None}
 
+@app.get("/api/admin/dashboard-trends")
+def dashboard_trends(day: Date, showroom: str="*", days: int=Query(7, ge=1, le=30)):
+    codes=[r["code"] for r in showroom_registry()]
+    if showroom!="*" and showroom not in codes:
+        raise HTTPException(404,"Unknown showroom")
+    scope=codes if showroom=="*" else [showroom]
+    start=day-timedelta(days=days-1)
+    with db() as conn:
+        requests=conn.execute("""SELECT s.meal_date, sum(s.breakfast::int+s.lunch::int+s.evening_snacks::int+s.dinner::int)
+            FROM submissions s LEFT JOIN counter_resets r ON r.meal_date=s.meal_date
+            WHERE s.meal_date BETWEEN %s AND %s AND s.showroom=ANY(%s)
+            AND s.created_at>COALESCE(r.reset_at,'-infinity'::timestamptz)
+            GROUP BY s.meal_date""",(start,day,scope)).fetchall()
+        consumed=conn.execute("""SELECT service_date,count(*) FROM meal_consumption
+            WHERE service_date BETWEEN %s AND %s AND showroom=ANY(%s) GROUP BY service_date""",(start,day,scope)).fetchall()
+    req,con=dict(requests),dict(consumed)
+    return {"date":str(day),"showroom":showroom,"days":[{"date":str(d),"requested":req.get(d),"consumed":con.get(d)} for d in (start+timedelta(days=i) for i in range(days))]}
+
 @app.get("/api/admin/kiosks")
 def list_kiosks():
     with db() as conn:
