@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'migrations/multi_vendor/**'
+      - 'backend/vendor_identity.py'
       - '.github/workflows/multi-vendor-db.yml'
   workflow_dispatch:
 permissions:
@@ -36,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Create synthetic legacy fixture
         run: |
-          psql -v ON_ERROR_STOP=1 -c "CREATE TABLE public.dining_showrooms(code text PRIMARY KEY); INSERT INTO public.dining_showrooms VALUES ('COK'),('PVM'); CREATE TABLE public.daily_menus(meal_date date PRIMARY KEY, items jsonb); INSERT INTO public.daily_menus VALUES ('2030-01-01','{}');"
+          psql -v ON_ERROR_STOP=1 -c "CREATE TABLE public.dining_showrooms(code text PRIMARY KEY, active boolean NOT NULL DEFAULT true); INSERT INTO public.dining_showrooms(code) VALUES ('COK'),('PVM'); CREATE TABLE public.daily_menus(meal_date date PRIMARY KEY, items jsonb); INSERT INTO public.daily_menus VALUES ('2030-01-01','{}');"
       - name: Apply migration twice
         run: |
           psql -v ON_ERROR_STOP=1 -f migrations/multi_vendor/001_foundation.sql
@@ -45,3 +46,9 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f migrations/multi_vendor/synthetic_test.sql
           test "$(psql -Atc 'SELECT count(*) FROM public.daily_menus')" = 1
+      - name: Verify isolated identity foundation
+        run: |
+          psql -v ON_ERROR_STOP=1 -f migrations/multi_vendor/002_identity.sql
+          psql -v ON_ERROR_STOP=1 -f migrations/multi_vendor/002_identity.sql
+          python -m pip install 'psycopg[binary]==3.2.9' 'argon2-cffi==23.1.0'
+          python migrations/multi_vendor/test_identity.py
