@@ -10,6 +10,15 @@ compose(){ docker compose -p jspl-dining "$@"; }
 require_env(){ [[ -f .env ]] || { echo "Run bash manage.sh install first"; exit 1; }; }
 port(){ sed -n 's/^APP_PORT=//p' .env; }
 health(){ require_env; for ((i=0;i<60;i++)); do if curl -fsS --max-time 3 "http://127.0.0.1:$(port)/health"; then echo; return; fi; sleep 2; done; compose logs --tail=50 app; return 1; }
+admin_bootstrap(){
+ if ! grep -q '^DINING_ADMIN_PASSWORD=' .env; then
+  local secret
+  read -rsp "Initial Dining admin password: " secret; echo
+  [[ "$secret" =~ ^[A-Za-z0-9_-]{8,128}$ ]] || { echo "Use 8–128 letters, numbers, underscores or hyphens for bootstrap"; return 1; }
+  printf '\nDINING_ADMIN_PASSWORD=%s\n' "$secret" >> .env
+  chmod 600 .env
+ fi
+}
 install(){
  if [[ ! -f .env ]]; then
   p=3006
@@ -17,6 +26,7 @@ install(){
   if ss -H -ltn "sport = :$p" | grep -q .; then echo "Port already in use"; exit 1; fi
   printf 'APP_PORT=%s\nPOSTGRES_PASSWORD=%s\n' "$p" "$(openssl rand -hex 32)" > .env
  fi
+ admin_bootstrap
  compose config --quiet
  compose up -d --build
  health
@@ -28,9 +38,9 @@ case "${1:-menu}" in
  menu) echo "install | update | reset | restart | stop | status | logs | health | proxy | hrone | backup | restore | uninstall"; read -rp "Action: " action; exec bash "$0" "$action";;
  install) install;;
  update) require_env; git diff --quiet && git diff --cached --quiet || { echo "Tracked local changes; aborting"; exit 1; }; git pull --ff-only origin main; exec bash "$0" apply-update;;
- apply-update) require_env; compose config --quiet; compose up -d --build --remove-orphans; health; bash scripts/mailcow-proxy.sh;;
+ apply-update) require_env; admin_bootstrap; compose config --quiet; compose up -d --build --remove-orphans; health; bash scripts/mailcow-proxy.sh;;
  reset) require_env; confirm RESET || exit 1; compose down -v --remove-orphans; install;;
- hrone|essl) require_env; python3 scripts/configure-hrone.py; compose up -d --no-deps --force-recreate app; health; curl -fsS "http://127.0.0.1:$(port)/api/attendance"; echo;;
+ hrone|essl) require_env; python3 scripts/configure-hrone.py; compose up -d --no-deps --force-recreate app; health; echo "Verify attendance in the authenticated admin dashboard";;
  restart) require_env; compose restart; health;;
  stop) require_env; compose stop;;
  status) require_env; compose ps;;
