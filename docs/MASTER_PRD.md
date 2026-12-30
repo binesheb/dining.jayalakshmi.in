@@ -121,3 +121,6 @@ Implemented standalone migrations/multi_vendor/001_foundation.sql, synthetic_tes
 
 ### DIN-VND-002 verification closure
 GitHub Actions run 52733561796 completed successfully for workflow commit 0f7eda89878bd8668d15f53ca8cab5a6c3147b81. Additive schema synthetic gate passed; DIN-VND-002 complete within approved scope. No production migration or authentication change. Remaining application-level controls and migration rehearsal are later gates. DIN-VND-003 requires separate approval.
+
+## DIN-VND-003 — Individual vendor identity foundation
+Standalone backend/vendor_identity.py and migrations/multi_vendor/002_identity.sql implement normalized unique usernames, Argon2 credentials, hashed eight-hour sessions, logout/revocation, bounded login failures, and deny-by-default authorization against enabled identity/membership/vendor/showroom, role, meal, contract and assignment date/state. Synthetic test_identity.py runs in disposable CI. No production routes, startup migrations or existing authentication changed. CI success pending. HTTP cookie/CSRF integration, admin provisioning/reset, per-source throttling, atomic authorization with actual data operations, IAM integration and portal cutover remain later gates. Global failure ceiling is interim and may permit denial of service; must be improved before exposure. No production deployment.
