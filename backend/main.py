@@ -23,15 +23,43 @@ from fastapi.responses import JSONResponse, RedirectResponse
 ADMIN_COOKIE = "dining_admin"
 ADMIN_ORIGIN = "https://dining.jayalakshmi.in"
 password_hasher = PasswordHasher()
-PUBLIC_ROUTES = {
-    ("GET", "/health"), ("GET", "/kiosk"), ("GET", "/employee"),
-    ("GET", "/vendor"), ("GET", "/assets/design-system.css"),
-    ("GET", "/api/collection"), ("GET", "/api/menu"),
-    ("GET", "/api/announcements"), ("GET", "/api/counts"),
-    ("GET", "/api/timeline"), ("POST", "/api/submissions"),
-    ("POST", "/api/consumption"), ("GET", "/login"),
-    ("POST", "/api/auth/login"),
+PORTALS = ("kiosk","hr","vendor","employee")
+PUBLIC_ROUTES = {("GET","/health"),("GET","/assets/design-system.css"),("GET","/login"),("POST","/api/auth/login")}
+PORTAL_ROUTES = {
+    "kiosk": {("GET","/api/collection"),("GET","/api/menu"),("GET","/api/announcements"),("POST","/api/submissions"),("POST","/api/consumption")},
+    "employee": {("GET","/api/menu"),("POST","/api/submissions")},
+    "vendor": {("GET","/api/counts"),("GET","/api/menu"),("PUT","/api/menu")},
+    "hr": {("GET","/api/counts"),("GET","/api/timeline"),("GET","/api/menu"),("GET","/api/attendance")},
 }
+def portal_enabled(portal):
+    with db() as conn:
+        row=conn.execute("SELECT enabled FROM portal_settings WHERE portal=%s",(portal,)).fetchone()
+        return bool(row and row[0])
+
+def portal_disabled_response(page=False):
+    headers={"Cache-Control":"no-store","Retry-After":"5"}
+    if page:
+        return HTMLResponse("<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>Dining unavailable</title></head><body style='font:16px system-ui;padding:24px'><h1>Portal unavailable</h1><p>This portal has been temporarily disabled by management.</p><button onclick='location.reload()'>Try again</button></body></html>",status_code=503,headers=headers)
+    return JSONResponse({"detail":"Portal disabled","code":"portal_disabled"},status_code=503,headers=headers)
+
+class PortalChange(BaseModel):
+    enabled: StrictBool
+
+@app.get("/api/admin/portals")
+def portal_settings():
+    with db() as conn:
+        rows=conn.execute("SELECT portal,enabled FROM portal_settings ORDER BY portal").fetchall()
+        audit=conn.execute("SELECT portal,previous_enabled,enabled,changed_at,actor FROM portal_audit ORDER BY id DESC LIMIT 20").fetchall()
+    return {"portals":dict(rows),"audit":[dict(zip(("portal","previous_enabled","enabled","changed_at","actor"),row)) for row in audit]}
+
+@app.put("/api/admin/portals/{portal}")
+def change_portal(portal: Literal["kiosk","hr","vendor","employee"],value: PortalChange):
+    with db() as conn:
+        previous=conn.execute("SELECT enabled FROM portal_settings WHERE portal=%s FOR UPDATE",(portal,)).fetchone()[0]
+        if previous != value.enabled:
+            conn.execute("UPDATE portal_settings SET enabled=%s WHERE portal=%s",(value.enabled,portal))
+            conn.execute("INSERT INTO portal_audit(portal,previous_enabled,enabled,actor) VALUES (%s,%s,%s,'admin')",(portal,previous,value.enabled))
+    return {"portal":portal,"enabled":value.enabled}
 
 def token_digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -48,15 +76,32 @@ async def admin_guard(request, call_next):
     from starlette.concurrency import run_in_threadpool
     path = request.url.path
     method = request.method
-    if (method, path) not in PUBLIC_ROUTES:
+    portal = None
+    scoped = False
+    parts = path.split("/")
+    if len(parts)==2 and parts[1] in PORTALS:
+        portal=parts[1]
+    elif len(parts)>=5 and parts[1]=="portal" and parts[2] in PORTALS:
+        portal=parts[2]
+        target="/"+"/".join(parts[3:])
+        if (method,target) not in PORTAL_ROUTES[portal]:
+            return JSONResponse({"detail":"Not found"},status_code=404)
+        scoped=True
+    if portal and not await run_in_threadpool(portal_enabled,portal):
+        return portal_disabled_response(page=not scoped)
+    public = (method,path) in PUBLIC_ROUTES or (portal in ("kiosk","employee","vendor") and (method=="GET" or (scoped and portal in ("kiosk","employee") and method=="POST")))
+    if not public:
         if not await run_in_threadpool(authenticated, request):
             if method == "GET" and path in ("/", "/admin", "/hr"):
                 return RedirectResponse("/login", status_code=303)
             return JSONResponse({"detail":"Authentication required"}, status_code=401)
         if method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("origin") != ADMIN_ORIGIN:
             return JSONResponse({"detail":"Invalid request origin"}, status_code=403)
+    if scoped:
+        request.scope["path"]=target
+        request.scope["raw_path"]=target.encode()
     response = await call_next(request)
-    if (method, path) not in PUBLIC_ROUTES or path.startswith("/api/auth/") or path == "/login":
+    if portal or not public or path.startswith("/api/auth/") or path == "/login":
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -125,6 +170,10 @@ def admin_password(value: PasswordChange):
 @app.on_event('startup')
 def migrate_reset():
     with db() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS portal_settings (portal text PRIMARY KEY, enabled boolean NOT NULL DEFAULT true)")
+        conn.execute("CREATE TABLE IF NOT EXISTS portal_audit (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, portal text NOT NULL, previous_enabled boolean NOT NULL, enabled boolean NOT NULL, actor text NOT NULL, changed_at timestamptz NOT NULL DEFAULT clock_timestamp())")
+        for portal in PORTALS:
+            conn.execute("INSERT INTO portal_settings(portal) VALUES (%s) ON CONFLICT DO NOTHING",(portal,))
         conn.execute("CREATE TABLE IF NOT EXISTS admin_account (id integer PRIMARY KEY CHECK(id=1), password_hash text NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS admin_sessions (token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS admin_attempts (attempted_at timestamptz NOT NULL DEFAULT now())")
