@@ -76,6 +76,23 @@ async def admin_guard(request, call_next):
     from starlette.concurrency import run_in_threadpool
     path = request.url.path
     method = request.method
+    if path=="/hr" or path=="/hr/login" or path.startswith("/api/hr/") or path.startswith("/portal/hr/"):
+        if not await run_in_threadpool(portal_enabled,"hr"):
+            return portal_disabled_response(page=path in ("/hr","/hr/login"))
+        if (method,path) not in {("GET","/hr/login"),("POST","/api/hr/login")}:
+            identity=await run_in_threadpool(hr_identity,request)
+            if not identity:
+                if path=="/hr" and method=="GET":
+                    return RedirectResponse("/hr/login",status_code=303)
+                return JSONResponse({"detail":"HR authentication required"},status_code=401)
+            request.state.hr=identity
+            if method not in ("GET","HEAD","OPTIONS") and request.headers.get("origin")!=ADMIN_ORIGIN:
+                return JSONResponse({"detail":"Invalid origin"},status_code=403)
+            if (method,path) not in {("GET","/hr"),("GET","/api/hr/me"),("GET","/api/hr/attendance"),("POST","/api/hr/logout"),("POST","/api/hr/password")}:
+                return JSONResponse({"detail":"Showroom-scoped data unavailable"},status_code=403)
+        response=await call_next(request)
+        response.headers["Cache-Control"]="no-store"
+        return response
     portal = None
     scoped = False
     parts = path.split("/")
@@ -167,9 +184,117 @@ def admin_password(value: PasswordChange):
         conn.execute("DELETE FROM admin_sessions")
     return {"ok":True}
 
+
+HR_COOKIE = "dining_hr"
+
+def hr_identity(request):
+    token=request.cookies.get(HR_COOKIE,"")
+    if not token or len(token)>128:
+        return None
+    with db() as conn:
+        return conn.execute("SELECT a.username,a.showrooms FROM hr_sessions s JOIN hr_accounts a ON a.username=s.username WHERE s.token_hash=%s AND s.expires_at>now() AND a.enabled",(token_digest(token),)).fetchone()
+
+class HRAccount(BaseModel):
+    showrooms: list[str] = Field(min_length=1,max_length=100)
+    enabled: StrictBool = True
+    password: str | None = Field(default=None,min_length=12,max_length=256)
+
+@app.get("/api/admin/hr-accounts")
+def hr_accounts():
+    with db() as conn:
+        rows=conn.execute("SELECT username,showrooms,enabled FROM hr_accounts ORDER BY username").fetchall()
+    return {"accounts":[dict(zip(("username","showrooms","enabled"),r)) for r in rows],"showrooms":sorted(essl.snapshot().get("counts",{}))}
+
+@app.put("/api/admin/hr-accounts/{username}")
+def save_hr_account(username: str,value: HRAccount):
+    import re
+    username=username.lower()
+    if not re.fullmatch(r"[a-z0-9_.-]{3,64}",username) or username=="admin":
+        raise HTTPException(422,"Invalid HR username")
+    codes=sorted(set(value.showrooms))
+    if not set(codes)<=set(essl.snapshot().get("counts",{})):
+        raise HTTPException(422,"Select registered showrooms from attendance registry")
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482018)")
+        row=conn.execute("SELECT password_hash FROM hr_accounts WHERE username=%s",(username,)).fetchone()
+        if not row and not value.password:
+            raise HTTPException(422,"Initial password required")
+        digest=password_hasher.hash(value.password) if value.password else row[0]
+        conn.execute("INSERT INTO hr_accounts(username,password_hash,showrooms,enabled) VALUES (%s,%s,%s,%s) ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash,showrooms=excluded.showrooms,enabled=excluded.enabled",(username,digest,codes,value.enabled))
+        conn.execute("DELETE FROM hr_sessions WHERE username=%s",(username,))
+        conn.execute("INSERT INTO hr_audit(username,action) VALUES (%s,'account saved')",(username,))
+    return {"ok":True}
+
+@app.get("/hr/login",response_class=HTMLResponse)
+def hr_login_page():
+    return HTMLResponse(Path("/app/website/hr-login.html").read_text(),headers={"Cache-Control":"no-store"})
+
+@app.post("/api/hr/login")
+def hr_login(value: AdminLogin,request: Request):
+    if request.headers.get("origin")!=ADMIN_ORIGIN:
+        raise HTTPException(403,"Invalid origin")
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482018)")
+        conn.execute("DELETE FROM hr_attempts WHERE attempted_at<now()-interval '5 minutes'")
+        if conn.execute("SELECT count(*) FROM hr_attempts").fetchone()[0]>=20:
+            return JSONResponse({"detail":"Try again later"},status_code=429)
+        row=conn.execute("SELECT username,password_hash,enabled FROM hr_accounts WHERE username=%s",(value.username.lower(),)).fetchone()
+        try:
+            valid=bool(row and password_hasher.verify(row[1],value.password) and row[2])
+        except VerificationError:
+            valid=False
+        if not valid:
+            conn.execute("INSERT INTO hr_attempts DEFAULT VALUES")
+            return JSONResponse({"detail":"Invalid credentials"},status_code=401)
+        token=secrets.token_urlsafe(32)
+        conn.execute("DELETE FROM hr_sessions WHERE expires_at<=now()")
+        conn.execute("INSERT INTO hr_sessions VALUES (%s,%s,now()+interval '8 hours')",(token_digest(token),row[0]))
+    response=JSONResponse({"ok":True})
+    response.set_cookie(HR_COOKIE,token,max_age=28800,secure=True,httponly=True,samesite="strict",path="/")
+    return response
+
+@app.get("/api/hr/me")
+def hr_me(request: Request):
+    identity=request.state.hr
+    return {"username":identity[0],"showrooms":identity[1]}
+
+@app.post("/api/hr/logout")
+def hr_logout(request: Request):
+    with db() as conn:
+        conn.execute("DELETE FROM hr_sessions WHERE token_hash=%s",(token_digest(request.cookies.get(HR_COOKIE,"")),))
+    response=JSONResponse({"ok":True})
+    response.delete_cookie(HR_COOKIE,path="/",secure=True,httponly=True,samesite="strict")
+    return response
+
+@app.post("/api/hr/password")
+def hr_password(value: PasswordChange,request: Request):
+    username=request.state.hr[0]
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482018)")
+        row=conn.execute("SELECT password_hash FROM hr_accounts WHERE username=%s AND enabled",(username,)).fetchone()
+        try:
+            valid=bool(row and password_hasher.verify(row[0],value.current))
+        except VerificationError:
+            valid=False
+        if not valid:
+            raise HTTPException(403,"Invalid current password")
+        conn.execute("UPDATE hr_accounts SET password_hash=%s WHERE username=%s",(password_hasher.hash(value.replacement),username))
+        conn.execute("DELETE FROM hr_sessions WHERE username=%s",(username,))
+    return {"ok":True}
+
+@app.get("/api/hr/attendance")
+def hr_attendance(request: Request,day: str=""):
+    data=attendance_all(day)
+    counts={k:v for k,v in data.get("counts",{}).items() if k in request.state.hr[1]}
+    return {"date":data.get("date"),"counts":counts,"total":sum(counts.values()) if counts and all(v is not None for v in counts.values()) else None,"stale":data.get("stale",True),"status":data.get("status"),"received_at":data.get("received_at")}
+
 @app.on_event('startup')
 def migrate_reset():
     with db() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS hr_accounts (username text PRIMARY KEY,password_hash text NOT NULL,showrooms text[] NOT NULL,enabled boolean NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS hr_sessions (token_hash text PRIMARY KEY,username text NOT NULL REFERENCES hr_accounts(username),expires_at timestamptz NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS hr_attempts (attempted_at timestamptz NOT NULL DEFAULT now())")
+        conn.execute("CREATE TABLE IF NOT EXISTS hr_audit (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,username text NOT NULL,action text NOT NULL,changed_at timestamptz NOT NULL DEFAULT now())")
         conn.execute("CREATE TABLE IF NOT EXISTS portal_settings (portal text PRIMARY KEY, enabled boolean NOT NULL DEFAULT true)")
         conn.execute("CREATE TABLE IF NOT EXISTS portal_audit (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, portal text NOT NULL, previous_enabled boolean NOT NULL, enabled boolean NOT NULL, actor text NOT NULL, changed_at timestamptz NOT NULL DEFAULT clock_timestamp())")
         for portal in PORTALS:
