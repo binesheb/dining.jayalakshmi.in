@@ -29,6 +29,8 @@ def migrate_reset():
         conn.execute("ALTER TABLE daily_menus ADD COLUMN IF NOT EXISTS classifications jsonb NOT NULL DEFAULT '{}'::jsonb")
         conn.execute("ALTER TABLE daily_menus ADD COLUMN IF NOT EXISTS allergens jsonb NOT NULL DEFAULT '{}'::jsonb")
         conn.execute("CREATE TABLE IF NOT EXISTS forecast_events (event_date date PRIMARY KEY, name text NOT NULL, adjustment_percent integer NOT NULL CHECK(adjustment_percent BETWEEN -100 AND 300))")
+        conn.execute("CREATE TABLE IF NOT EXISTS meal_consumption (id uuid PRIMARY KEY, device_id uuid NOT NULL, service_date date NOT NULL, meal text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp())")
+        conn.execute("CREATE INDEX IF NOT EXISTS meal_consumption_date ON meal_consumption(service_date,meal)")
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
@@ -69,6 +71,36 @@ def revoke_announcement(announcement_id: int, request: Request):
         row=conn.execute("UPDATE dining_announcements SET revoked=true WHERE id=%s RETURNING id",(announcement_id,)).fetchone()
         if not row: raise HTTPException(404,"Announcement not found")
     return {"revoked":True}
+
+class Consumption(BaseModel):
+    id: UUID
+    device_id: UUID
+    service_date: Date
+    meal: Literal["breakfast","lunch","evening_snacks","dinner"]
+
+@app.post("/api/consumption")
+def record_consumption(s: Consumption):
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482016)")
+        existing=conn.execute("SELECT device_id,service_date,meal FROM meal_consumption WHERE id=%s",(s.id,)).fetchone()
+        if existing:
+            if existing!=(s.device_id,s.service_date,s.meal):
+                raise HTTPException(409,"Consumption ID conflict")
+        else:
+            now=datetime.now(ZoneInfo("Asia/Kolkata"))
+            cutoffs=dict(conn.execute("SELECT meal,cutoff FROM meal_cutoffs").fetchall())
+            if s.service_date not in (now.date(),now.date()-timedelta(days=1)) or s.meal not in closed_meals(s.service_date,now,cutoffs):
+                raise HTTPException(422,"Consumption window unavailable")
+            conn.execute("INSERT INTO meal_consumption(id,device_id,service_date,meal) VALUES (%s,%s,%s,%s)",(s.id,s.device_id,s.service_date,s.meal))
+    return {"recorded":True,"date":str(s.service_date)}
+
+@app.get("/api/consumption/counts")
+def consumption_counts(day: Date | None = None):
+    target=day or today()
+    with db() as conn:
+        rows=conn.execute("SELECT meal,count(*) FROM meal_consumption WHERE service_date=%s GROUP BY meal",(target,)).fetchall()
+    counts=dict(rows)
+    return {"date":str(target),"counts":{k:counts.get(k,0) for k in MENU_FIELDS}}
 
 class Submission(BaseModel):
     id: UUID
