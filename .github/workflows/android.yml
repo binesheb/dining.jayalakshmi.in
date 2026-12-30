@@ -13,23 +13,28 @@ jobs:
           - flavor: admin
             task: Admin
             asset: dining-admin
-            tag: admin-v0.0.1
+            tag: admin-v0.0.2
+            code: 2
+          - flavor: hr
+            task: Hr
+            asset: dining-hr
+            tag: hr-v0.0.1
             code: 1
           - flavor: employee
             task: Employee
             asset: dining-employee
-            tag: employee-v0.0.3
-            code: 3
+            tag: employee-v0.0.4
+            code: 4
           - flavor: kiosk
             task: Kiosk
             asset: dining
-            tag: v0.0.3
-            code: 3
+            tag: v0.0.4
+            code: 4
           - flavor: vendor
             task: Vendor
             asset: dining-vendor
-            tag: vendor-v0.0.3
-            code: 3
+            tag: vendor-v0.0.4
+            code: 4
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +90,7 @@ jobs:
           name: ${{ matrix.asset }}-signed-candidate
           path: dist/
           if-no-files-found: ignore
-      - name: Publish initial signed release
+      - name: Publish signed release
         if: github.ref == 'refs/heads/main' && hashFiles('dist/${{ matrix.asset }}.apk') != ''
         env:
           GH_TOKEN: ${{ github.token }}
