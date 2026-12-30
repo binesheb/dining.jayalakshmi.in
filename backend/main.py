@@ -197,7 +197,7 @@ def demand_forecast():
             count(*) FILTER (WHERE s.evening_snacks),count(*) FILTER (WHERE s.dinner)
             FROM submissions s LEFT JOIN counter_resets r ON r.meal_date=s.meal_date
             WHERE s.meal_date >= %s AND s.meal_date < %s
-            AND s.created_at > COALESCE(r.reset_at,'-infinity'::timestamptz)
+            AND r.meal_date IS NULL
             GROUP BY s.meal_date ORDER BY s.meal_date""",(start,current)).fetchall()
     return {"target_date":str(current+timedelta(days=1)),"window_start":str(start),
             "window_end":str(current-timedelta(days=1)),"sample_days":len(rows),
