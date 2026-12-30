@@ -11,11 +11,15 @@ require_env(){ [[ -f .env ]] || { echo "Run bash manage.sh install first"; exit 
 port(){ sed -n 's/^APP_PORT=//p' .env; }
 health(){ require_env; for ((i=0;i<60;i++)); do if curl -fsS --max-time 3 "http://127.0.0.1:$(port)/health"; then echo; return; fi; sleep 2; done; compose logs --tail=50 app; return 1; }
 admin_bootstrap(){
- if ! grep -q '^DINING_ADMIN_PASSWORD=' .env; then
-  local secret
+ if ! grep -q '^DINING_ADMIN_HASH_B64=' .env; then
+  local secret digest
   read -rsp "Initial Dining admin password: " secret; echo
   [[ "$secret" =~ ^[A-Za-z0-9_-]{8,128}$ ]] || { echo "Use 8–128 letters, numbers, underscores or hyphens for bootstrap"; return 1; }
-  printf '\nDINING_ADMIN_PASSWORD=%s\n' "$secret" >> .env
+  compose build app
+  digest="$(printf '%s' "$secret" | compose run --rm --no-deps -T app python -c 'import sys,base64; from argon2 import PasswordHasher; print(base64.b64encode(PasswordHasher().hash(sys.stdin.read()).encode()).decode())')"
+  unset secret
+  [[ "$digest" =~ ^[A-Za-z0-9+/=]+$ ]] || return 1
+  printf '\nDINING_ADMIN_HASH_B64=%s\n' "$digest" >> .env
   chmod 600 .env
  fi
 }
