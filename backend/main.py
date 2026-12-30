@@ -187,10 +187,17 @@ def forecast_meals(rows):
                      "minimum":min(values) if n else None,"maximum":max(values) if n else None}
     return result
 
+def forecast_sample(rows, current):
+    target=current+timedelta(days=1)
+    matching=[row for row in rows if row[0].weekday()==target.weekday()]
+    if len(matching)>=3:
+        return matching, "same_weekday_mean_56", current-timedelta(days=56)
+    return [row for row in rows if row[0]>=current-timedelta(days=14)], "observed_day_mean_14", current-timedelta(days=14)
+
 @app.get("/api/forecast")
 def demand_forecast():
     current=today()
-    start=current-timedelta(days=14)
+    start=current-timedelta(days=56)
     with db() as conn:
         rows=conn.execute("""SELECT s.meal_date,
             count(*) FILTER (WHERE s.breakfast),count(*) FILTER (WHERE s.lunch),
@@ -199,10 +206,11 @@ def demand_forecast():
             WHERE s.meal_date >= %s AND s.meal_date < %s
             AND r.meal_date IS NULL
             GROUP BY s.meal_date ORDER BY s.meal_date""",(start,current)).fetchall()
+    rows,method,start=forecast_sample(rows,current)
     return {"target_date":str(current+timedelta(days=1)),"window_start":str(start),
             "window_end":str(current-timedelta(days=1)),"sample_days":len(rows),
             "observed_dates":[str(row[0]) for row in rows],"minimum_sample_days":3,
-            "scope":"all_recorded_requests","method":"observed_day_mean_14","meals":forecast_meals(rows)}
+            "scope":"all_recorded_requests","method":method,"meals":forecast_meals(rows)}
 
 class MenuClassification(BaseModel):
     breakfast: Literal["unclassified","vegetarian","non_vegetarian","mixed"] = "unclassified"
