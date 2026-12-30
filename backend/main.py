@@ -88,11 +88,15 @@ async def admin_guard(request, call_next):
             request.state.hr=identity
             if method not in ("GET","HEAD","OPTIONS") and request.headers.get("origin")!=ADMIN_ORIGIN:
                 return JSONResponse({"detail":"Invalid origin"},status_code=403)
-            if (method,path) not in {("GET","/hr"),("GET","/api/hr/me"),("GET","/api/hr/attendance"),("POST","/api/hr/logout"),("POST","/api/hr/password")}:
+            if (method,path) not in {("GET","/hr"),("GET","/api/hr/me"),("GET","/api/hr/attendance"),("GET","/api/hr/meals"),("POST","/api/hr/logout"),("POST","/api/hr/password")}:
                 return JSONResponse({"detail":"Showroom-scoped data unavailable"},status_code=403)
         response=await call_next(request)
         response.headers["Cache-Control"]="no-store"
         return response
+    if path=="/api/kiosk/pair" and method=="POST":
+        if not await run_in_threadpool(portal_enabled,"kiosk"):
+            return portal_disabled_response()
+        return await call_next(request)
     portal = None
     scoped = False
     parts = path.split("/")
@@ -114,6 +118,7 @@ async def admin_guard(request, call_next):
             return JSONResponse({"detail":"Authentication required"}, status_code=401)
         if method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("origin") != ADMIN_ORIGIN:
             return JSONResponse({"detail":"Invalid request origin"}, status_code=403)
+    request.state.submission_portal=portal
     if scoped:
         request.scope["path"]=target
         request.scope["raw_path"]=target.encode()
@@ -288,6 +293,68 @@ def hr_attendance(request: Request,day: str=""):
     counts={k:v for k,v in data.get("counts",{}).items() if k in request.state.hr[1]}
     return {"date":data.get("date"),"counts":counts,"total":sum(counts.values()) if counts and all(v is not None for v in counts.values()) else None,"stale":data.get("stale",True),"status":data.get("status"),"received_at":data.get("received_at")}
 
+
+class KioskRegistration(BaseModel):
+    showroom: str = Field(min_length=1,max_length=12)
+
+@app.post("/api/admin/kiosks")
+def register_kiosk(value: KioskRegistration):
+    if value.showroom not in essl.snapshot().get("counts",{}):
+        raise HTTPException(422,"Unknown showroom")
+    token=secrets.token_urlsafe(32)
+    with db() as conn:
+        row=conn.execute("INSERT INTO kiosk_credentials(token_hash,showroom) VALUES (%s,%s) RETURNING id",(token_digest(token),value.showroom)).fetchone()
+    return {"id":row[0],"token":token}
+
+@app.get("/api/admin/kiosks")
+def list_kiosks():
+    with db() as conn:
+        rows=conn.execute("SELECT id,showroom,enabled FROM kiosk_credentials ORDER BY id").fetchall()
+    return {"kiosks":[dict(zip(("id","showroom","enabled"),r)) for r in rows],"showrooms":sorted(essl.snapshot().get("counts",{}))}
+
+@app.delete("/api/admin/kiosks/{id}")
+def revoke_kiosk(id: int):
+    with db() as conn:
+        conn.execute("UPDATE kiosk_credentials SET enabled=false WHERE id=%s",(id,))
+    return {"ok":True}
+
+class KioskPair(BaseModel):
+    token: str = Field(min_length=32,max_length=128)
+
+@app.post("/api/kiosk/pair")
+def pair_kiosk(value: KioskPair,request: Request):
+    if request.headers.get("origin")!=ADMIN_ORIGIN:
+        raise HTTPException(403,"Invalid origin")
+    with db() as conn:
+        row=conn.execute("UPDATE kiosk_credentials SET paired=true WHERE token_hash=%s AND enabled AND NOT paired RETURNING showroom",(token_digest(value.token),)).fetchone()
+    if not row:
+        raise HTTPException(403,"Invalid or used pairing token")
+    response=JSONResponse({"showroom":row[0]})
+    response.set_cookie("dining_kiosk",value.token,secure=True,httponly=True,samesite="strict",path="/",max_age=31536000)
+    return response
+
+def verified_showroom(conn,request):
+    if getattr(request.state,"submission_portal",None)!="kiosk":
+        return None
+    token=request.cookies.get("dining_kiosk","")
+    if not token or len(token)>128:
+        return None
+    row=conn.execute("SELECT showroom FROM kiosk_credentials WHERE token_hash=%s AND enabled AND paired FOR SHARE",(token_digest(token),)).fetchone()
+    return row[0] if row else None
+
+@app.get("/api/hr/meals")
+def hr_meals(request: Request,day: Date,showroom: str="*"):
+    allowed=request.state.hr[1]
+    if showroom!="*" and showroom not in allowed:
+        raise HTTPException(403,"Showroom not assigned")
+    scope=allowed if showroom=="*" else [showroom]
+    with db() as conn:
+        row=conn.execute("SELECT count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner) FROM submissions WHERE meal_date=%s AND showroom=ANY(%s) AND created_at>COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s),'-infinity'::timestamptz)",(day,scope,day)).fetchone()
+        consumed=dict(conn.execute("SELECT meal,count(*) FROM meal_consumption WHERE service_date=%s AND showroom=ANY(%s) GROUP BY meal",(day,scope)).fetchall())
+        events=conn.execute("SELECT created_at,showroom,breakfast,lunch,evening_snacks,dinner FROM submissions WHERE meal_date=%s AND showroom=ANY(%s) ORDER BY created_at DESC LIMIT 100",(day,scope)).fetchall()
+        coverage=conn.execute("SELECT EXISTS(SELECT 1 FROM submissions WHERE meal_date=%s AND showroom=ANY(%s)), EXISTS(SELECT 1 FROM meal_consumption WHERE service_date=%s AND showroom=ANY(%s))",(day,scope,day,scope)).fetchone()
+    return {"date":str(day),"showroom":showroom,"requested":dict(zip(MENU_FIELDS,row)) if coverage[0] else None,"consumed":{k:consumed.get(k,0) for k in MENU_FIELDS} if coverage[1] else None,"events":[{"time":e[0].isoformat(),"showroom":e[1],"meals":[k for k,v in zip(MENU_FIELDS,e[2:]) if v]} for e in events],"partial":True}
+
 @app.on_event('startup')
 def migrate_reset():
     with db() as conn:
@@ -324,6 +391,11 @@ def migrate_reset():
         conn.execute("CREATE TABLE IF NOT EXISTS forecast_events (event_date date PRIMARY KEY, name text NOT NULL, adjustment_percent integer NOT NULL CHECK(adjustment_percent BETWEEN -100 AND 300))")
         conn.execute("CREATE TABLE IF NOT EXISTS meal_consumption (id uuid PRIMARY KEY, device_id uuid NOT NULL, service_date date NOT NULL, meal text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp())")
         conn.execute("CREATE INDEX IF NOT EXISTS meal_consumption_date ON meal_consumption(service_date,meal)")
+        conn.execute("CREATE TABLE IF NOT EXISTS kiosk_credentials (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,token_hash text UNIQUE NOT NULL,showroom text NOT NULL,enabled boolean NOT NULL DEFAULT true,paired boolean NOT NULL DEFAULT false)")
+        conn.execute("ALTER TABLE submissions ADD COLUMN IF NOT EXISTS showroom text")
+        conn.execute("ALTER TABLE meal_consumption ADD COLUMN IF NOT EXISTS showroom text")
+        conn.execute("CREATE INDEX IF NOT EXISTS submissions_showroom_date ON submissions(showroom,meal_date)")
+        conn.execute("CREATE INDEX IF NOT EXISTS consumption_showroom_date ON meal_consumption(showroom,service_date)")
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
@@ -372,7 +444,7 @@ class Consumption(BaseModel):
     meal: Literal["breakfast","lunch","evening_snacks","dinner"]
 
 @app.post("/api/consumption")
-def record_consumption(s: Consumption):
+def record_consumption(s: Consumption,request: Request):
     with db() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(482016)")
         existing=conn.execute("SELECT device_id,service_date,meal FROM meal_consumption WHERE id=%s",(s.id,)).fetchone()
@@ -384,7 +456,7 @@ def record_consumption(s: Consumption):
             cutoffs=dict(conn.execute("SELECT meal,cutoff FROM meal_cutoffs").fetchall())
             if s.service_date not in (now.date(),now.date()-timedelta(days=1)) or s.meal not in closed_meals(s.service_date,now,cutoffs):
                 raise HTTPException(422,"Consumption window unavailable")
-            conn.execute("INSERT INTO meal_consumption(id,device_id,service_date,meal) VALUES (%s,%s,%s,%s)",(s.id,s.device_id,s.service_date,s.meal))
+            conn.execute("INSERT INTO meal_consumption(id,device_id,service_date,meal,showroom) VALUES (%s,%s,%s,%s,%s)",(s.id,s.device_id,s.service_date,s.meal,verified_showroom(conn,request)))
     return {"recorded":True,"date":str(s.service_date)}
 
 @app.get("/api/consumption/counts")
@@ -412,7 +484,7 @@ def health():
     return {"status":"ok"}
 
 @app.post("/api/submissions")
-def submit(s: Submission):
+def submit(s: Submission,request: Request):
     values = (s.device_id,s.breakfast,s.lunch,s.evening_snacks,s.dinner)
     if not any(values[1:]):
         raise HTTPException(422,"Select at least one meal")
@@ -435,7 +507,7 @@ def submit(s: Submission):
             rejected=[k for k in closed if getattr(s,k)]
             if rejected:
                 raise HTTPException(409,{"code":"meal_cutoff_passed","meals":rejected})
-        conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) ON CONFLICT(id) DO NOTHING",(s.id,target,*values))
+        conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner,created_at,showroom) VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),%s) ON CONFLICT(id) DO NOTHING",(s.id,target,*values,verified_showroom(conn,request)))
         row=conn.execute("SELECT device_id,breakfast,lunch,evening_snacks,dinner FROM submissions WHERE id=%s",(s.id,)).fetchone()
         if row != values:
             raise HTTPException(409,"Submission ID conflict")
