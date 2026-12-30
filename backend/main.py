@@ -365,6 +365,20 @@ def showroom_overview(day: Date,showroom: str="*"):
         con.setdefault(code,dict.fromkeys(MENU_FIELDS,0))[meal]=n
     return {"date":str(day),"showrooms":[dict(r,attendance=attendance.get("counts",{}).get(r["code"]) if live else None,requested=req.get(r["code"]),consumed=con.get(r["code"])) for r in registry if r["code"] in scope],"unassigned":{"request_records":unassigned[0],"consumption_records":unassigned[1]} if showroom=="*" else None}
 
+@app.get("/api/admin/dashboard-activity")
+def dashboard_activity(day: Date, showroom: str="*"):
+    codes=[r["code"] for r in showroom_registry()]
+    if showroom!="*" and showroom not in codes:
+        raise HTTPException(404,"Unknown showroom")
+    scope=codes if showroom=="*" else [showroom]
+    with db() as conn:
+        rows=conn.execute("""SELECT (created_at AT TIME ZONE 'Asia/Kolkata')::date,
+            EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Kolkata')::int, count(*)
+            FROM submissions WHERE meal_date=%s AND showroom=ANY(%s)
+            AND created_at>COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s),'-infinity'::timestamptz)
+            GROUP BY 1,2 ORDER BY 1,2""",(day,scope,day)).fetchall()
+    return {"date":str(day),"showroom":showroom,"hours":[{"date":str(r[0]),"hour":r[1],"records":r[2]} for r in rows]}
+
 @app.get("/api/admin/dashboard-trends")
 def dashboard_trends(day: Date, showroom: str="*", days: int=Query(7, ge=1, le=30)):
     codes=[r["code"] for r in showroom_registry()]
