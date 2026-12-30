@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 import hmac
 import hashlib
 from datetime import timedelta
@@ -25,6 +26,7 @@ def migrate_reset():
         conn.execute('CREATE INDEX IF NOT EXISTS submissions_date_time ON submissions(meal_date,created_at DESC)')
         conn.execute("CREATE TABLE IF NOT EXISTS daily_menus (meal_date date PRIMARY KEY, breakfast text NOT NULL, lunch text NOT NULL, evening_snacks text NOT NULL, dinner text NOT NULL, updated_at timestamptz NOT NULL DEFAULT clock_timestamp())")
         conn.execute("CREATE TABLE IF NOT EXISTS dining_announcements (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, message text NOT NULL, showroom text NOT NULL, starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, revoked boolean NOT NULL DEFAULT false, CHECK(ends_at>starts_at))")
+        conn.execute("ALTER TABLE daily_menus ADD COLUMN IF NOT EXISTS classifications jsonb NOT NULL DEFAULT '{}'::jsonb")
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
@@ -174,7 +176,14 @@ def vendor():
     return HTMLResponse(Path("/app/website/vendor.html").read_text(), headers={"Cache-Control":"no-store"})
 
 MENU_FIELDS=("breakfast","lunch","evening_snacks","dinner")
+class MenuClassification(BaseModel):
+    breakfast: Literal["unclassified","vegetarian","non_vegetarian","mixed"] = "unclassified"
+    lunch: Literal["unclassified","vegetarian","non_vegetarian","mixed"] = "unclassified"
+    evening_snacks: Literal["unclassified","vegetarian","non_vegetarian","mixed"] = "unclassified"
+    dinner: Literal["unclassified","vegetarian","non_vegetarian","mixed"] = "unclassified"
+
 class DailyMenu(BaseModel):
+    classifications: MenuClassification | None = None
     breakfast: str = Field(max_length=500)
     lunch: str = Field(max_length=500)
     evening_snacks: str = Field(max_length=500)
@@ -184,8 +193,8 @@ class DailyMenu(BaseModel):
 def get_menu(day: Date | None = None):
     date=day or today()
     with db() as conn:
-        row=conn.execute("SELECT breakfast,lunch,evening_snacks,dinner FROM daily_menus WHERE meal_date=%s",(date,)).fetchone()
-    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,row or ("","","","")))}
+        row=conn.execute("SELECT breakfast,lunch,evening_snacks,dinner,classifications FROM daily_menus WHERE meal_date=%s",(date,)).fetchone()
+    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,row[:4] if row else ("","","",""))),"classifications":MenuClassification(**(row[4] if row else {})).model_dump()}
 
 @app.put("/api/menu")
 def save_menu(menu: DailyMenu, request: Request, day: Date | None = None):
@@ -194,11 +203,14 @@ def save_menu(menu: DailyMenu, request: Request, day: Date | None = None):
     date=day or today()
     values=tuple(getattr(menu,key).strip() for key in MENU_FIELDS)
     with db() as conn:
-        conn.execute("""INSERT INTO daily_menus(meal_date,breakfast,lunch,evening_snacks,dinner)
-            VALUES (%s,%s,%s,%s,%s) ON CONFLICT(meal_date) DO UPDATE SET
+        from psycopg.types.json import Jsonb
+        classes=menu.classifications.model_dump() if menu.classifications is not None else MenuClassification().model_dump()
+        classes={k:classes[k] if v else "unclassified" for k,v in zip(MENU_FIELDS,values)}
+        conn.execute("""INSERT INTO daily_menus(meal_date,breakfast,lunch,evening_snacks,dinner,classifications)
+            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(meal_date) DO UPDATE SET
             breakfast=EXCLUDED.breakfast,lunch=EXCLUDED.lunch,evening_snacks=EXCLUDED.evening_snacks,
-            dinner=EXCLUDED.dinner,updated_at=clock_timestamp()""",(date,*values))
-    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,values))}
+            dinner=EXCLUDED.dinner,classifications=EXCLUDED.classifications,updated_at=clock_timestamp()""",(date,*values,Jsonb(classes)))
+    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,values)),"classifications":classes}
 
 
 @app.get("/assets/design-system.css")
