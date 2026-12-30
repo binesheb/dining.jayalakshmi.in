@@ -181,3 +181,6 @@ Approved architecture only. See [Multi-vendor architecture and migration plan](M
 
 ## DIN-VND-002 — Additive database foundation
 Implemented standalone migrations/multi_vendor/001_foundation.sql, synthetic_test.sql and .github/workflows/multi-vendor-db.yml. No startup wiring or production changes. PostgreSQL btree_gist required; composite foreign keys enforce vendor/contract/assignment consistency and date containment; exclusion constraint prevents overlapping active primary assignments; partial unique index enforces one published menu. CI uses disposable PostgreSQL 16 and synthetic legacy fixture, migration rerun, overlap/adjacency, cross-vendor FK, special flag and publication uniqueness checks. Runtime CI evidence must be confirmed before closing. Contract active-state enforcement, immutable history/audit privileges, item schema validation, membership authorization and migration archive population remain later stages; no tenant API enabled.
+
+### DIN-VND-002 verification closure
+GitHub Actions run 52733561796 completed successfully for workflow commit 0f7eda89878bd8668d15f53ca8cab5a6c3147b81. Additive schema synthetic gate passed; DIN-VND-002 complete within approved scope. No production migration or authentication change. Remaining application-level controls and migration rehearsal are later gates. DIN-VND-003 requires separate approval.
