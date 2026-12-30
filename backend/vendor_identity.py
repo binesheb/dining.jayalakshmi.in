@@ -2,7 +2,7 @@
 import hashlib
 import secrets
 from argon2 import PasswordHasher
-from argon2.exceptions import VerificationError
+from argon2.exceptions import VerificationError, InvalidHashError
 
 hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash(secrets.token_urlsafe(32))
@@ -35,7 +35,7 @@ def login(conn, username, password):
     row = conn.execute("SELECT subject,password_hash,enabled FROM dining_vendor.identities WHERE username=%s",(username,)).fetchone()
     try:
         valid = hasher.verify(row[1] if row else DUMMY_HASH,password)
-    except VerificationError:
+    except (VerificationError, InvalidHashError):
         valid = False
     if not row or not row[2] or not valid:
         conn.execute("INSERT INTO dining_vendor.login_attempts(username) VALUES (%s)",(username,))
@@ -52,6 +52,8 @@ def subject_for(conn, token):
     return row[0] if row else None
 
 def logout(conn, token):
+    if not isinstance(token,str) or not 1 <= len(token) <= 128:
+        return
     conn.execute("DELETE FROM dining_vendor.sessions WHERE token_hash=%s",(digest(token),))
 
 def revoke(conn, subject):
