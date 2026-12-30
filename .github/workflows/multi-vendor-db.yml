@@ -50,5 +50,5 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f migrations/multi_vendor/002_identity.sql
           psql -v ON_ERROR_STOP=1 -f migrations/multi_vendor/002_identity.sql
-          python -m pip install 'psycopg[binary]==3.2.9' 'argon2-cffi==23.1.0'
+          python -m pip install 'psycopg[binary]==3.2.13' 'argon2-cffi==23.1.0'
           python migrations/multi_vendor/test_identity.py
