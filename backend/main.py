@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, StrictBool, Field
 import psycopg
 from pathlib import Path
+from backend.meal_windows import DEFAULT_WINDOWS, resolve_windows, meal_state, advance_cutoff
 
 app = FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 
@@ -482,9 +483,11 @@ def migrate_reset():
                 raise RuntimeError("Admin bootstrap password required")
             conn.execute("INSERT INTO admin_account VALUES (1,%s)",(base64.b64decode(initial,validate=True).decode(),))
         conn.execute("CREATE TABLE IF NOT EXISTS collection_settings (id integer PRIMARY KEY CHECK(id=1), cutoff text NOT NULL)")
-        conn.execute("INSERT INTO collection_settings VALUES (1,'18:30') ON CONFLICT DO NOTHING")
+        conn.execute("INSERT INTO collection_settings VALUES (1,'16:30') ON CONFLICT DO NOTHING")
         conn.execute("ALTER TABLE collection_settings ADD COLUMN IF NOT EXISTS confirmation_sound boolean NOT NULL DEFAULT false")
         conn.execute("CREATE TABLE IF NOT EXISTS meal_cutoffs (meal text PRIMARY KEY, cutoff text NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS meal_consumption_cutoffs (meal text PRIMARY KEY, cutoff text NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS showroom_meal_windows (showroom text NOT NULL, meal text NOT NULL, requirement_cutoff text NOT NULL, consumption_cutoff text NOT NULL, PRIMARY KEY(showroom,meal), CHECK(requirement_cutoff<consumption_cutoff))")
         conn.execute('CREATE TABLE IF NOT EXISTS counter_resets (meal_date date PRIMARY KEY, reset_at timestamptz NOT NULL)')
         conn.execute('CREATE TABLE IF NOT EXISTS reset_events (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, meal_date date NOT NULL, created_at timestamptz NOT NULL)')
         conn.execute('CREATE INDEX IF NOT EXISTS reset_events_date_time ON reset_events(meal_date,created_at DESC)')
@@ -497,6 +500,7 @@ def migrate_reset():
         conn.execute("CREATE TABLE IF NOT EXISTS forecast_events (event_date date PRIMARY KEY, name text NOT NULL, adjustment_percent integer NOT NULL CHECK(adjustment_percent BETWEEN -100 AND 300))")
         conn.execute("CREATE TABLE IF NOT EXISTS meal_consumption (id uuid PRIMARY KEY, device_id uuid NOT NULL, service_date date NOT NULL, meal text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp())")
         conn.execute("CREATE INDEX IF NOT EXISTS meal_consumption_date ON meal_consumption(service_date,meal)")
+        conn.execute("CREATE TABLE IF NOT EXISTS consumption_corrections (id uuid PRIMARY KEY REFERENCES meal_consumption(id), reason text NOT NULL, actor text NOT NULL DEFAULT 'admin', changed_at timestamptz NOT NULL DEFAULT clock_timestamp())")
         conn.execute("CREATE TABLE IF NOT EXISTS kiosk_credentials (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,token_hash text UNIQUE NOT NULL,showroom text NOT NULL,enabled boolean NOT NULL DEFAULT true,paired boolean NOT NULL DEFAULT false)")
         conn.execute("ALTER TABLE submissions ADD COLUMN IF NOT EXISTS showroom text")
         conn.execute("ALTER TABLE meal_consumption ADD COLUMN IF NOT EXISTS showroom text")
@@ -562,11 +566,12 @@ def record_consumption(s: Consumption,request: Request):
             if existing!=(s.device_id,s.service_date,s.meal):
                 raise HTTPException(409,"Consumption ID conflict")
         else:
+            showroom=verified_showroom(conn,request)
+            windows=effective_meal_windows(conn,showroom)
             now=datetime.now(ZoneInfo("Asia/Kolkata"))
-            cutoffs=dict(conn.execute("SELECT meal,cutoff FROM meal_cutoffs").fetchall())
-            if s.service_date not in (now.date(),now.date()-timedelta(days=1)) or s.meal not in closed_meals(s.service_date,now,cutoffs):
-                raise HTTPException(422,"Consumption window unavailable")
-            conn.execute("INSERT INTO meal_consumption(id,device_id,service_date,meal,showroom) VALUES (%s,%s,%s,%s,%s)",(s.id,s.device_id,s.service_date,s.meal,verified_showroom(conn,request)))
+            if s.service_date!=now.date() or meal_state(s.service_date,now,windows[s.meal])!="consumption":
+                raise HTTPException(409,{"code":"consumption_window_closed","meal":s.meal})
+            conn.execute("INSERT INTO meal_consumption(id,device_id,service_date,meal,showroom) VALUES (%s,%s,%s,%s,%s)",(s.id,s.device_id,s.service_date,s.meal,showroom))
     return {"recorded":True,"date":str(s.service_date)}
 
 @app.get("/api/consumption/counts")
@@ -610,14 +615,18 @@ def submit(s: Submission,request: Request):
             if not existing and not today()-timedelta(days=1)<=s.meal_date<=today()+timedelta(days=1):
                 raise HTTPException(422,"Collection date expired")
             target=s.meal_date
+        showroom=verified_showroom(conn,request)
         if not existing:
+            windows=effective_meal_windows(conn,showroom)
             now=datetime.now(ZoneInfo("Asia/Kolkata"))
-            cutoffs=dict(conn.execute("SELECT meal,cutoff FROM meal_cutoffs").fetchall())
-            closed=closed_meals(target,now,cutoffs)
-            rejected=[k for k in closed if getattr(s,k)]
+            kiosk=getattr(request.state,"submission_portal",None)=="kiosk"
+            cutoff=conn.execute("SELECT cutoff FROM collection_settings WHERE id=1").fetchone()[0] if kiosk else None
+            today_closed=kiosk and target==now.date() and now.strftime("%H:%M")>=advance_cutoff(cutoff)
+            rejected=[k for k in MENU_FIELDS if getattr(s,k) and
+                      (today_closed or meal_state(target,now,windows[k])!="requirement")]
             if rejected:
                 raise HTTPException(409,{"code":"meal_cutoff_passed","meals":rejected})
-        conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner,created_at,showroom) VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),%s) ON CONFLICT(id) DO NOTHING",(s.id,target,*values,verified_showroom(conn,request)))
+        conn.execute("INSERT INTO submissions(id,meal_date,device_id,breakfast,lunch,evening_snacks,dinner,created_at,showroom) VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),%s) ON CONFLICT(id) DO NOTHING",(s.id,target,*values,showroom))
         row=conn.execute("SELECT device_id,breakfast,lunch,evening_snacks,dinner FROM submissions WHERE id=%s",(s.id,)).fetchone()
         if row != values:
             raise HTTPException(409,"Submission ID conflict")
@@ -848,15 +857,33 @@ def closed_meals(day, now, cutoffs):
 def collection_token(day):
     return hmac.new(os.environ["DATABASE_URL"].encode(), ("dining-collection:"+str(day)).encode(), hashlib.sha256).hexdigest()
 
+def effective_meal_windows(conn,showroom=None):
+    # One statement gives a consistent snapshot across global and showroom settings.
+    rows=conn.execute("""SELECT 'requirement',meal,cutoff,NULL::text FROM meal_cutoffs
+        UNION ALL SELECT 'expiry',meal,cutoff,NULL::text FROM meal_consumption_cutoffs
+        UNION ALL SELECT 'override',meal,requirement_cutoff,consumption_cutoff FROM showroom_meal_windows WHERE showroom=%s""",(showroom,)).fetchall()
+    requirements={meal:start for kind,meal,start,end in rows if kind=="requirement"}
+    expiries={meal:start for kind,meal,start,end in rows if kind=="expiry"}
+    overrides={meal:(start,end) for kind,meal,start,end in rows if kind=="override"}
+    return resolve_windows(requirements,expiries,overrides)
+
+
+def window_payload(windows):
+    return {"meal_cutoffs":{k:v[0] for k,v in windows.items()},
+            "consumption_cutoffs":{k:v[1] for k,v in windows.items()}}
+
+
 @app.get("/api/collection")
-def collection():
-    now=datetime.now(ZoneInfo("Asia/Kolkata"))
+def collection(request: Request):
     with db() as conn:
-        cutoff,confirmation_sound=conn.execute("SELECT cutoff,confirmation_sound FROM collection_settings WHERE id=1").fetchone()
-        meal_cutoffs=dict(conn.execute("SELECT meal,cutoff FROM meal_cutoffs").fetchall())
+        configured,confirmation_sound=conn.execute("SELECT cutoff,confirmation_sound FROM collection_settings WHERE id=1").fetchone()
+        showroom=verified_showroom(conn,request)
+        windows=effective_meal_windows(conn,showroom)
+        now=datetime.now(ZoneInfo("Asia/Kolkata"))
+    cutoff=advance_cutoff(configured)
     advance=now.strftime("%H:%M")>=cutoff
     day=now.date()+timedelta(days=int(advance))
-    return {"date":str(day),"today":str(now.date()),"tomorrow":str(now.date()+timedelta(days=1)),"advance":advance,"server_time":now.isoformat(),"confirmation_sound":confirmation_sound,"cutoff":cutoff,"meal_cutoffs":{k:meal_cutoffs.get(k) for k in MENU_FIELDS},"token":collection_token(day)}
+    return {"date":str(day),"today":str(now.date()),"tomorrow":str(now.date()+timedelta(days=1)),"advance":advance,"server_time":now.isoformat(),"confirmation_sound":confirmation_sound,"cutoff":cutoff,"configured_cutoff":configured,"showroom":showroom,**window_payload(windows),"token":collection_token(day)}
 
 class Cutoff(BaseModel):
     cutoff: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -870,7 +897,10 @@ def admin():
 def update_cutoff(value: Cutoff, request: Request):
     if request.headers.get("x-dining-confirm")!="save-cutoff":
         raise HTTPException(400,"Confirmation required")
+    if value.cutoff>advance_cutoff(value.cutoff):
+        raise HTTPException(422,"Advance collection must start by 16:30 IST")
     with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482016)")
         conn.execute("UPDATE collection_settings SET cutoff=%s WHERE id=1",(value.cutoff,))
     return {"cutoff":value.cutoff}
 
@@ -897,13 +927,115 @@ def update_meal_cutoffs(value: MealCutoffs, request: Request):
         raise HTTPException(400,"Confirmation required")
     with db() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(482016)")
+        windows=effective_meal_windows(conn)
+        for key in MENU_FIELDS:
+            proposed=getattr(value,key) or DEFAULT_WINDOWS[key][0]
+            if proposed>=windows[key][1]:
+                raise HTTPException(422,f"{key}: requirement cutoff must precede consumption cutoff")
         for key in MENU_FIELDS:
             cutoff=getattr(value,key)
             if cutoff is None:
                 conn.execute("DELETE FROM meal_cutoffs WHERE meal=%s",(key,))
             else:
                 conn.execute("INSERT INTO meal_cutoffs(meal,cutoff) VALUES (%s,%s) ON CONFLICT(meal) DO UPDATE SET cutoff=EXCLUDED.cutoff",(key,cutoff))
-    return {"meal_cutoffs":value.model_dump()}
+    return {"meal_cutoffs":{k:getattr(value,k) or DEFAULT_WINDOWS[k][0] for k in MENU_FIELDS}}
+
+
+class MealWindow(BaseModel):
+    requirement: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    consumption: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+
+
+class MealWindows(BaseModel):
+    breakfast: MealWindow
+    lunch: MealWindow
+    evening_snacks: MealWindow
+    dinner: MealWindow
+
+
+def validate_window_scope(conn,scope):
+    if scope!="global" and not conn.execute("SELECT 1 FROM dining_showrooms WHERE code=%s",(scope,)).fetchone():
+        raise HTTPException(404,"Unknown showroom")
+
+
+@app.get("/api/admin/meal-windows/{scope}")
+def get_meal_windows(scope: str):
+    with db() as conn:
+        validate_window_scope(conn,scope)
+        windows=effective_meal_windows(conn,None if scope=="global" else scope)
+        overridden=scope!="global" and bool(conn.execute("SELECT 1 FROM showroom_meal_windows WHERE showroom=%s LIMIT 1",(scope,)).fetchone())
+    return {"scope":scope,"overridden":overridden,**window_payload(windows)}
+
+
+@app.put("/api/admin/meal-windows/{scope}")
+def save_meal_windows(scope: str,value: MealWindows,request: Request):
+    if request.headers.get("x-dining-confirm")!="save-meal-windows":
+        raise HTTPException(400,"Confirmation required")
+    windows={k:(getattr(value,k).requirement,getattr(value,k).consumption) for k in MENU_FIELDS}
+    if any(start>=end for start,end in windows.values()):
+        raise HTTPException(422,"Requirement cutoff must precede consumption cutoff")
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482016)")
+        validate_window_scope(conn,scope)
+        for k,(start,end) in windows.items():
+            if scope=="global":
+                conn.execute("INSERT INTO meal_cutoffs(meal,cutoff) VALUES (%s,%s) ON CONFLICT(meal) DO UPDATE SET cutoff=EXCLUDED.cutoff",(k,start))
+                conn.execute("INSERT INTO meal_consumption_cutoffs(meal,cutoff) VALUES (%s,%s) ON CONFLICT(meal) DO UPDATE SET cutoff=EXCLUDED.cutoff",(k,end))
+            else:
+                conn.execute("INSERT INTO showroom_meal_windows(showroom,meal,requirement_cutoff,consumption_cutoff) VALUES (%s,%s,%s,%s) ON CONFLICT(showroom,meal) DO UPDATE SET requirement_cutoff=EXCLUDED.requirement_cutoff,consumption_cutoff=EXCLUDED.consumption_cutoff",(scope,k,start,end))
+    return {"scope":scope,"overridden":scope!="global",**window_payload(windows)}
+
+
+@app.delete("/api/admin/meal-windows/{scope}")
+def reset_showroom_meal_windows(scope: str,request: Request):
+    if scope=="global" or request.headers.get("x-dining-confirm")!="reset-meal-windows":
+        raise HTTPException(400,"Showroom and confirmation required")
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482016)")
+        validate_window_scope(conn,scope)
+        conn.execute("DELETE FROM showroom_meal_windows WHERE showroom=%s",(scope,))
+        windows=effective_meal_windows(conn)
+    return {"scope":scope,"overridden":False,**window_payload(windows)}
+
+
+class ConsumptionCorrection(BaseModel):
+    id: UUID
+    showroom: str = Field(min_length=1,max_length=12)
+    service_date: Date
+    meal: Literal["breakfast","lunch","evening_snacks","dinner"]
+    reason: str = Field(min_length=3,max_length=500)
+
+
+@app.post("/api/admin/consumption-correction")
+def correct_missed_consumption(value: ConsumptionCorrection,request: Request):
+    # Explicit, audited late-entry path; never changes or deletes existing records.
+    if request.headers.get("x-dining-confirm")!="correct-consumption" or len(value.reason.strip())<3:
+        raise HTTPException(400,"Confirmation and reason required")
+    if value.service_date>today() or value.showroom=="global":
+        raise HTTPException(422,"Historical service date and showroom required")
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482016)")
+        validate_window_scope(conn,value.showroom)
+        existing=conn.execute("SELECT c.service_date,c.meal,c.showroom,a.reason FROM meal_consumption c LEFT JOIN consumption_corrections a ON a.id=c.id WHERE c.id=%s",(value.id,)).fetchone()
+        wanted=(value.service_date,value.meal,value.showroom,value.reason.strip())
+        if existing:
+            if existing!=wanted:
+                raise HTTPException(409,"Correction ID conflict")
+        else:
+            now=datetime.now(ZoneInfo("Asia/Kolkata"))
+            windows=effective_meal_windows(conn,value.showroom)
+            if meal_state(value.service_date,now,windows[value.meal])!="expired":
+                raise HTTPException(422,"Use the normal consumption window until it closes")
+            conn.execute("INSERT INTO meal_consumption(id,device_id,service_date,meal,showroom) VALUES (%s,%s,%s,%s,%s)",(value.id,value.id,value.service_date,value.meal,value.showroom))
+            conn.execute("INSERT INTO consumption_corrections(id,reason) VALUES (%s,%s)",(value.id,value.reason.strip()))
+    return {"recorded":True,"id":str(value.id)}
+
+
+@app.get("/api/admin/consumption-corrections")
+def list_consumption_corrections():
+    with db() as conn:
+        rows=conn.execute("SELECT c.id,c.service_date,c.meal,c.showroom,a.reason,a.actor,a.changed_at FROM consumption_corrections a JOIN meal_consumption c ON c.id=a.id ORDER BY a.changed_at DESC LIMIT 100").fetchall()
+    return {"events":[dict(zip(("id","service_date","meal","showroom","reason","actor","changed_at"),row)) for row in rows]}
 
 
 from backend import essl

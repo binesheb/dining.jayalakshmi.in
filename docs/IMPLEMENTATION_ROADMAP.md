@@ -205,3 +205,13 @@ Kiosk presents separate consumption and requirements controls without a mode tog
 
 ### DIN-KSK-001A/B — Kiosk visual correction
 Reuse original meal card markup, separate dated menus, responsive lanes, content-driven heights, readable disabled menus and sticky enabled confirmation. User screenshot confirmed menu rendering but excessive stretching. Manual visual and submission acceptance pending; no CI gate.
+
+## DIN-KSK-002 — Meal card validity and consumption expiry
+**Approved 2026-12-30; implementation prepared for manual server acceptance.** Default pairs breakfast 07:00/10:30, lunch 11:00/15:30, evening snacks 15:00/18:00, dinner 19:00/22:30 (IST). Additive settings and correction audit tables; preserve recorded data, existing card design, request/consumption separation, pending UUID retries and earlier advance cutoff (no later than 16:30). Admin global/showroom paired windows and inheritance, server-side enforcement and reason-audited late missed consumption. Existing valid custom requirement cutoffs retained; conflicting legacy start/end pairs fail closed and must be corrected in Settings. No production deployment, native release or auth change.
+- [x] Implement backend validity, scoped config, cutoff enforcement and audited missed-consumption addition.
+- [x] Implement kiosk visibility/state and admin settings without redesigning cards.
+- [x] Verify synthetic time/handler/middleware boundaries, DOM-state transitions, syntax and ID uniqueness.
+- [ ] Manual server migration rehearsal: back up DB; update existing installation; confirm settings and existing request/consumption counts are preserved. Review legacy cutoff conflicts and save valid pairs.
+- [ ] Validate existing paired kiosk scope vs unpaired global fallback, settings inheritance and reset. Confirm both lanes at 16:30, exact per-meal transitions and card removal, no layout stretching or overflow on kiosk/phone/tablet; verify tomorrow's four requirements remain visible after each today's expiry.
+- [ ] Confirm accepted consumption before expiry, rejected new entry at expiry, lost-response same-ID retry after expiry (one row only), new prior-date rejection, midnight rollover, failed network/pending recovery, and unchanged report totals except explicit recorded events.
+- [ ] Verify admin correction authorization, reason audit, duplicate-id retry and date/showroom scope; confirm no historical records deleted. Actual PostgreSQL/Chromium tests unavailable locally; optional Playwright test in tests/kiosk_meal_windows_browser.py, API double tests in tests/meal_window_api.py, DOM-state checks in tests/kiosk_meal_windows_dom.cjs, policy tests in tests/test_meal_windows.py. Physical kiosk visual acceptance remains open.
