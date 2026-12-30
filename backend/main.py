@@ -755,6 +755,7 @@ class MenuAllergens(BaseModel):
 class FoodItem(BaseModel):
     name: str = Field(min_length=1,max_length=500)
     nonveg: StrictBool | None = False
+    special: StrictBool = False
     allergen: str = Field(default="",max_length=500)
 
 class MenuItems(BaseModel):
@@ -773,7 +774,7 @@ class DailyMenu(BaseModel):
     dinner: str = Field(default="",max_length=500)
 
 def legacy_items(values,classes,allergens):
-    return {k:[{"name":v,"nonveg":{"vegetarian":False,"non_vegetarian":True}.get(classes.get(k)),"allergen":allergens.get(k,"")}] if v else [] for k,v in zip(MENU_FIELDS,values)}
+    return {k:[{"name":v,"nonveg":{"vegetarian":False,"non_vegetarian":True}.get(classes.get(k)),"allergen":allergens.get(k,""),"special":False}] if v else [] for k,v in zip(MENU_FIELDS,values)}
 
 @app.get("/api/menu")
 def get_menu(day: Date | None = None):
