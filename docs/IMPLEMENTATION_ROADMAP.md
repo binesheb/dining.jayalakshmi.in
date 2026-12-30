@@ -135,3 +135,6 @@ DIN-UX-026 refinement: each existing bar label is Consumed / Requested / Total c
 
 ## DIN-UX-027 — Itemized food menus
 Ordered per-meal item arrays (max 30, name and optional declaration max 500 characters), new items vegetarian by default, per-item nonveg toggle, add/edit/remove/reorder. Legacy free-text retained as a single item, mixed/unknown classification remains unknown until reviewed; legacy summary fields capped at 500 characters. Declared allergens shown only when nonblank, not an allergen-free claim. Management/vendor editors and overview, employee/kiosk cards and kiosk date preview use structured menu. Counting endpoints unchanged; vendor isolation remains pending DIN-SEC-001. JS syntax checked; database migration, Python runtime, browser and legacy compatibility acceptance pending.
+
+## DIN-UI-003 — Itemized menu UI
+Shared theme-aware menu styles, compact meal selector, expandable item rows, per-item nonveg toggle, optional allergen field, desktop drag reorder and accessible move buttons. All four interfaces share outlined food symbols and compact item lists; declarations shown only when supplied. Existing API, data and counting unchanged. JS syntax checked on all four pages; live browser, touch drag, dark/light visual and accessibility acceptance pending. Vendor isolation remains pending DIN-SEC-001.
