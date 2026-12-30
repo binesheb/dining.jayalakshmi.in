@@ -208,7 +208,7 @@ class HRAccount(BaseModel):
 def hr_accounts():
     with db() as conn:
         rows=conn.execute("SELECT username,showrooms,enabled FROM hr_accounts ORDER BY username").fetchall()
-    return {"accounts":[dict(zip(("username","showrooms","enabled"),r)) for r in rows],"showrooms":sorted(essl.snapshot().get("counts",{}))}
+    return {"accounts":[dict(zip(("username","showrooms","enabled"),r)) for r in rows],"showrooms":active_showroom_codes()}
 
 @app.put("/api/admin/hr-accounts/{username}")
 def save_hr_account(username: str,value: HRAccount):
@@ -217,7 +217,7 @@ def save_hr_account(username: str,value: HRAccount):
     if not re.fullmatch(r"[a-z0-9_.-]{3,64}",username) or username=="admin":
         raise HTTPException(422,"Invalid HR username")
     codes=sorted(set(value.showrooms))
-    if not set(codes)<=set(essl.snapshot().get("counts",{})):
+    if not set(codes)<=set(active_showroom_codes()):
         raise HTTPException(422,"Select registered showrooms from attendance registry")
     with db() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(482018)")
@@ -299,18 +299,66 @@ class KioskRegistration(BaseModel):
 
 @app.post("/api/admin/kiosks")
 def register_kiosk(value: KioskRegistration):
-    if value.showroom not in essl.snapshot().get("counts",{}):
+    if value.showroom not in active_showroom_codes():
         raise HTTPException(422,"Unknown showroom")
     token=secrets.token_urlsafe(32)
     with db() as conn:
         row=conn.execute("INSERT INTO kiosk_credentials(token_hash,showroom) VALUES (%s,%s) RETURNING id",(token_digest(token),value.showroom)).fetchone()
     return {"id":row[0],"token":token}
 
+
+def showroom_registry():
+    with db() as conn:
+        for code in essl.snapshot().get("counts",{}):
+            conn.execute("INSERT INTO dining_showrooms(code,name) VALUES (%s,%s) ON CONFLICT DO NOTHING",(code,code))
+        rows=conn.execute("SELECT code,name,active,kind FROM dining_showrooms ORDER BY code").fetchall()
+    return [dict(zip(("code","name","active","kind"),r)) for r in rows]
+
+def active_showroom_codes():
+    return [r["code"] for r in showroom_registry() if r["active"]]
+
+class ShowroomProfile(BaseModel):
+    name: str = Field(min_length=1,max_length=120)
+    active: StrictBool = True
+    kind: Literal["showroom","office","other"]="showroom"
+
+@app.get("/api/admin/showrooms")
+def admin_showrooms():
+    return {"showrooms":showroom_registry()}
+
+@app.put("/api/admin/showrooms/{code}")
+def save_showroom(code: str,value: ShowroomProfile):
+    import re
+    if not re.fullmatch(r"[A-Z][A-Z0-9]{1,11}",code) or code=="ALL" or not value.name.strip():
+        raise HTTPException(422,"Invalid showroom profile")
+    with db() as conn:
+        conn.execute("INSERT INTO dining_showrooms(code,name,active,kind) VALUES (%s,%s,%s,%s) ON CONFLICT(code) DO UPDATE SET name=excluded.name,active=excluded.active,kind=excluded.kind,updated_at=now()",(code,value.name.strip(),value.active,value.kind))
+    return {"ok":True}
+
+@app.get("/api/admin/showroom-overview")
+def showroom_overview(day: Date,showroom: str="*"):
+    registry=showroom_registry()
+    codes=[r["code"] for r in registry]
+    if showroom!="*" and showroom not in codes:
+        raise HTTPException(404,"Unknown showroom")
+    scope=codes if showroom=="*" else [showroom]
+    attendance=attendance_all(str(day))
+    live=attendance.get("date")==str(day) and attendance.get("status")=="live" and not attendance.get("stale",True)
+    with db() as conn:
+        requests=conn.execute("SELECT showroom,count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner) FROM submissions WHERE meal_date=%s AND showroom=ANY(%s) AND created_at>COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s),'-infinity'::timestamptz) GROUP BY showroom",(day,scope,day)).fetchall()
+        consumed=conn.execute("SELECT showroom,meal,count(*) FROM meal_consumption WHERE service_date=%s AND showroom=ANY(%s) GROUP BY showroom,meal",(day,scope)).fetchall()
+        unassigned=conn.execute("SELECT (SELECT count(*) FROM submissions WHERE meal_date=%s AND showroom IS NULL),(SELECT count(*) FROM meal_consumption WHERE service_date=%s AND showroom IS NULL)",(day,day)).fetchone()
+    req={r[0]:dict(zip(MENU_FIELDS,r[1:])) for r in requests}
+    con={}
+    for code,meal,n in consumed:
+        con.setdefault(code,dict.fromkeys(MENU_FIELDS,0))[meal]=n
+    return {"date":str(day),"showrooms":[dict(r,attendance=attendance.get("counts",{}).get(r["code"]) if live else None,requested=req.get(r["code"]),consumed=con.get(r["code"])) for r in registry if r["code"] in scope],"unassigned":{"request_records":unassigned[0],"consumption_records":unassigned[1]} if showroom=="*" else None}
+
 @app.get("/api/admin/kiosks")
 def list_kiosks():
     with db() as conn:
         rows=conn.execute("SELECT id,showroom,enabled FROM kiosk_credentials ORDER BY id").fetchall()
-    return {"kiosks":[dict(zip(("id","showroom","enabled"),r)) for r in rows],"showrooms":sorted(essl.snapshot().get("counts",{}))}
+    return {"kiosks":[dict(zip(("id","showroom","enabled"),r)) for r in rows],"showrooms":active_showroom_codes()}
 
 @app.delete("/api/admin/kiosks/{id}")
 def revoke_kiosk(id: int):
@@ -443,6 +491,8 @@ def migrate_reset():
         conn.execute("CREATE INDEX IF NOT EXISTS consumption_showroom_date ON meal_consumption(showroom,service_date)")
         conn.execute("CREATE TABLE IF NOT EXISTS showroom_reconciliation (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,device_id uuid NOT NULL,showroom text NOT NULL,start_day date NOT NULL,end_day date NOT NULL,requests bigint NOT NULL,consumption bigint NOT NULL,changed_at timestamptz NOT NULL DEFAULT now(),actor text NOT NULL DEFAULT 'admin')")
         conn.execute("CREATE TABLE IF NOT EXISTS showroom_reconciliation_rows (audit_id bigint REFERENCES showroom_reconciliation(id),kind text NOT NULL,event_id uuid NOT NULL,PRIMARY KEY(kind,event_id))")
+        conn.execute("CREATE TABLE IF NOT EXISTS dining_showrooms (code text PRIMARY KEY,name text NOT NULL,active boolean NOT NULL DEFAULT true,kind text NOT NULL DEFAULT 'showroom',updated_at timestamptz NOT NULL DEFAULT now())")
+        conn.execute("INSERT INTO dining_showrooms(code,name) SELECT code,code FROM (SELECT unnest(showrooms) AS code FROM hr_accounts UNION SELECT showroom FROM kiosk_credentials UNION SELECT showroom FROM submissions WHERE showroom IS NOT NULL UNION SELECT showroom FROM meal_consumption WHERE showroom IS NOT NULL) x WHERE code IS NOT NULL ON CONFLICT DO NOTHING")
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"])
 def today():
