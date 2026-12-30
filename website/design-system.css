@@ -25,3 +25,45 @@ body{font-size:16px;line-height:1.5}.tile{box-shadow:none;border-radius:16px}.gr
 .menu-editor .item-actions .item-remove{color:#c44949;margin-left:auto}.menu-editor .item-add{width:100%;color:var(--accent);font-weight:650}
 .menu-item-panel .item-count{font-size:.8rem;color:var(--muted);margin:0}.menu-item-row[data-dragging=true]{opacity:.5}
 @media(max-width:480px){.menu-editor .menu-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.food-line{font-size:.85rem;gap:6px}}
+
+/* DIN-UI-004 mobile-first platform contract; loaded after page-specific styles */
+html{box-sizing:border-box;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;min-width:0}
+body main{width:100%;min-width:0;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom))}
+main section,main .tile,main .grid>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+main input,main select,main textarea{max-width:100%;min-width:0;font-size:16px}
+main button,main .actions a,main input:not([type=checkbox]):not([type=radio]),main select,main summary{min-height:48px}
+main .theme-toggle{min-width:48px;min-height:48px}
+main .item-toggle{min-height:48px}
+main .menu-tabs button,main .item-actions button,main .item-add{min-height:48px}
+main .header-tools,main .history-controls,main .actions{min-width:0;flex-wrap:wrap}
+main .distribution-label{flex-wrap:wrap;gap:4px 12px}
+main .distribution-count{font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
+main .food-copy{overflow-wrap:anywhere}
+main .vendor-nav{padding-bottom:max(8px,env(safe-area-inset-bottom));padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+#confirmation-overlay{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(16px,env(safe-area-inset-bottom));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+#confirmation-dismiss{min-height:48px}
+@media(max-width:600px){
+body main{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+main header{flex-wrap:wrap;gap:8px}
+main .header-tools{width:100%;justify-content:space-between;align-items:center}
+main .header-tools>div{min-width:0;flex:1 1 100px}
+main .heading{display:flex;flex-direction:column;align-items:stretch}
+main .history-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+main .history-controls input{flex:1 1 145px;width:auto}
+main .history-controls button{flex:1 1 85px}
+main .actions{display:flex;gap:8px}
+main .actions>*{flex:1 1 120px;text-align:center}
+main .tile{padding:14px;border-radius:16px}
+main .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+main .menu-editor .grid{grid-template-columns:minmax(0,1fr)}
+main .menu-editor input:not([type=checkbox]),main .menu-editor textarea,main .menu-editor select{width:100%}
+main .menu-editor .item-actions button{flex:1 1 80px}
+main .menu-editor .item-actions .item-remove{margin-left:0}
+main .meal .name{font-size:clamp(16px,4.5vw,21px)}
+main .meal .food-line{font-size:.9rem}
+main .vendor-nav button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+}
+@media(max-width:359px){main .grid{grid-template-columns:minmax(0,1fr)}main .menu-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(orientation:landscape) and (max-height:500px){body main{padding-top:max(8px,env(safe-area-inset-top))}main header{position:static}main .action{position:static}}
