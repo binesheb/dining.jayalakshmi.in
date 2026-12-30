@@ -28,6 +28,7 @@ def migrate_reset():
         conn.execute("CREATE TABLE IF NOT EXISTS dining_announcements (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, message text NOT NULL, showroom text NOT NULL, starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, revoked boolean NOT NULL DEFAULT false, CHECK(ends_at>starts_at))")
         conn.execute("ALTER TABLE daily_menus ADD COLUMN IF NOT EXISTS classifications jsonb NOT NULL DEFAULT '{}'::jsonb")
         conn.execute("ALTER TABLE daily_menus ADD COLUMN IF NOT EXISTS allergens jsonb NOT NULL DEFAULT '{}'::jsonb")
+        conn.execute("ALTER TABLE daily_menus ADD COLUMN IF NOT EXISTS items jsonb")
         conn.execute("CREATE TABLE IF NOT EXISTS forecast_events (event_date date PRIMARY KEY, name text NOT NULL, adjustment_percent integer NOT NULL CHECK(adjustment_percent BETWEEN -100 AND 300))")
         conn.execute("CREATE TABLE IF NOT EXISTS meal_consumption (id uuid PRIMARY KEY, device_id uuid NOT NULL, service_date date NOT NULL, meal text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp())")
         conn.execute("CREATE INDEX IF NOT EXISTS meal_consumption_date ON meal_consumption(service_date,meal)")
@@ -290,20 +291,38 @@ class MenuAllergens(BaseModel):
     evening_snacks: str = Field(default="",max_length=500)
     dinner: str = Field(default="",max_length=500)
 
+class FoodItem(BaseModel):
+    name: str = Field(min_length=1,max_length=500)
+    nonveg: StrictBool | None = False
+    allergen: str = Field(default="",max_length=500)
+
+class MenuItems(BaseModel):
+    breakfast: list[FoodItem] = Field(max_length=30)
+    lunch: list[FoodItem] = Field(max_length=30)
+    evening_snacks: list[FoodItem] = Field(max_length=30)
+    dinner: list[FoodItem] = Field(max_length=30)
+
 class DailyMenu(BaseModel):
+    items: MenuItems | None = None
     allergens: MenuAllergens | None = None
     classifications: MenuClassification | None = None
-    breakfast: str = Field(max_length=500)
-    lunch: str = Field(max_length=500)
-    evening_snacks: str = Field(max_length=500)
-    dinner: str = Field(max_length=500)
+    breakfast: str = Field(default="",max_length=500)
+    lunch: str = Field(default="",max_length=500)
+    evening_snacks: str = Field(default="",max_length=500)
+    dinner: str = Field(default="",max_length=500)
+
+def legacy_items(values,classes,allergens):
+    return {k:[{"name":v,"nonveg":{"vegetarian":False,"non_vegetarian":True}.get(classes.get(k)),"allergen":allergens.get(k,"")}] if v else [] for k,v in zip(MENU_FIELDS,values)}
 
 @app.get("/api/menu")
 def get_menu(day: Date | None = None):
     date=day or today()
     with db() as conn:
-        row=conn.execute("SELECT breakfast,lunch,evening_snacks,dinner,classifications,allergens FROM daily_menus WHERE meal_date=%s",(date,)).fetchone()
-    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,row[:4] if row else ("","","",""))),"classifications":MenuClassification(**(row[4] if row else {})).model_dump(),"allergens":MenuAllergens(**(row[5] if row else {})).model_dump()}
+        row=conn.execute("SELECT breakfast,lunch,evening_snacks,dinner,classifications,allergens,items FROM daily_menus WHERE meal_date=%s",(date,)).fetchone()
+    values=row[:4] if row else ("","","","")
+    classes=MenuClassification(**(row[4] if row else {})).model_dump()
+    allergens=MenuAllergens(**(row[5] if row else {})).model_dump()
+    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,values)),"classifications":classes,"allergens":allergens,"items":row[6] if row and row[6] is not None else legacy_items(values,classes,allergens)}
 
 @app.put("/api/menu")
 def save_menu(menu: DailyMenu, request: Request, day: Date | None = None):
@@ -311,18 +330,30 @@ def save_menu(menu: DailyMenu, request: Request, day: Date | None = None):
         raise HTTPException(400,"Explicit menu save required")
     date=day or today()
     values=tuple(getattr(menu,key).strip() for key in MENU_FIELDS)
+    classes=menu.classifications.model_dump() if menu.classifications else MenuClassification().model_dump()
+    allergens=menu.allergens.model_dump() if menu.allergens else MenuAllergens().model_dump()
+    items=menu.items.model_dump() if menu.items else legacy_items(values,classes,allergens)
+    if menu.items is not None:
+        for entries in items.values():
+            for item in entries:
+                item["name"]=item["name"].strip()
+                item["allergen"]=item["allergen"].strip()
+                if not item["name"]:
+                    raise HTTPException(422,"Food item name required")
+        values=tuple(", ".join(i["name"] for i in items[k])[:500] for k in MENU_FIELDS)
+        classes={}
+        allergens={}
+        for k in MENU_FIELDS:
+            kinds={i["nonveg"] for i in items[k]}
+            classes[k]="unclassified" if not kinds or None in kinds else "mixed" if len(kinds)>1 else "non_vegetarian" if True in kinds else "vegetarian"
+            allergens[k]="; ".join(i["name"]+": "+i["allergen"] for i in items[k] if i["allergen"])[:500]
     with db() as conn:
         from psycopg.types.json import Jsonb
-        classes=menu.classifications.model_dump() if menu.classifications is not None else MenuClassification().model_dump()
-        classes={k:classes[k] if v else "unclassified" for k,v in zip(MENU_FIELDS,values)}
-        allergens=menu.allergens.model_dump() if menu.allergens is not None else MenuAllergens().model_dump()
-        allergens={k:allergens[k].strip() if v else "" for k,v in zip(MENU_FIELDS,values)}
-        conn.execute("""INSERT INTO daily_menus(meal_date,breakfast,lunch,evening_snacks,dinner,classifications,allergens)
-            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(meal_date) DO UPDATE SET
+        conn.execute("""INSERT INTO daily_menus(meal_date,breakfast,lunch,evening_snacks,dinner,classifications,allergens,items)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(meal_date) DO UPDATE SET
             breakfast=EXCLUDED.breakfast,lunch=EXCLUDED.lunch,evening_snacks=EXCLUDED.evening_snacks,
-            dinner=EXCLUDED.dinner,classifications=EXCLUDED.classifications,allergens=EXCLUDED.allergens,updated_at=clock_timestamp()""",(date,*values,Jsonb(classes),Jsonb(allergens)))
-    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,values)),"classifications":classes,"allergens":allergens}
-
+            dinner=EXCLUDED.dinner,classifications=EXCLUDED.classifications,allergens=EXCLUDED.allergens,items=EXCLUDED.items,updated_at=clock_timestamp()""",(date,*values,Jsonb(classes),Jsonb(allergens),Jsonb(items)))
+    return {"date":str(date),"menu":dict(zip(MENU_FIELDS,values)),"classifications":classes,"allergens":allergens,"items":items}
 
 @app.get("/assets/design-system.css")
 def design_system():
