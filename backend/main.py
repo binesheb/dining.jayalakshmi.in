@@ -12,10 +12,128 @@ from pydantic import BaseModel, StrictBool, Field
 import psycopg
 from pathlib import Path
 
-app = FastAPI()
+app = FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+
+import secrets
+import time
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi.responses import JSONResponse, RedirectResponse
+
+ADMIN_COOKIE = "dining_admin"
+ADMIN_ORIGIN = "https://dining.jayalakshmi.in"
+password_hasher = PasswordHasher()
+PUBLIC_ROUTES = {
+    ("GET", "/health"), ("GET", "/kiosk"), ("GET", "/employee"),
+    ("GET", "/vendor"), ("GET", "/assets/design-system.css"),
+    ("GET", "/api/collection"), ("GET", "/api/menu"),
+    ("GET", "/api/announcements"), ("GET", "/api/counts"),
+    ("GET", "/api/timeline"), ("POST", "/api/submissions"),
+    ("POST", "/api/consumption"), ("GET", "/login"),
+    ("POST", "/api/auth/login"),
+}
+
+def token_digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+def authenticated(request):
+    token = request.cookies.get(ADMIN_COOKIE, "")
+    if not token or len(token) > 128:
+        return False
+    with db() as conn:
+        return conn.execute("SELECT 1 FROM admin_sessions WHERE token_hash=%s AND expires_at>now()", (token_digest(token),)).fetchone() is not None
+
+@app.middleware("http")
+async def admin_guard(request, call_next):
+    from starlette.concurrency import run_in_threadpool
+    path = request.url.path
+    method = request.method
+    if (method, path) not in PUBLIC_ROUTES:
+        if not await run_in_threadpool(authenticated, request):
+            if method == "GET" and path in ("/", "/admin", "/hr"):
+                return RedirectResponse("/login", status_code=303)
+            return JSONResponse({"detail":"Authentication required"}, status_code=401)
+        if method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("origin") != ADMIN_ORIGIN:
+            return JSONResponse({"detail":"Invalid request origin"}, status_code=403)
+    response = await call_next(request)
+    if (method, path) not in PUBLIC_ROUTES or path.startswith("/api/auth/") or path == "/login":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+class AdminLogin(BaseModel):
+    username: str = Field(max_length=100)
+    password: str = Field(max_length=256)
+
+class PasswordChange(BaseModel):
+    current: str = Field(max_length=256)
+    replacement: str = Field(min_length=12,max_length=256)
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return HTMLResponse(Path("/app/website/login.html").read_text(), headers={"Cache-Control":"no-store"})
+
+@app.post("/api/auth/login")
+def admin_login(value: AdminLogin, request: Request):
+    if request.headers.get("origin") != ADMIN_ORIGIN:
+        raise HTTPException(403,"Invalid request origin")
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482017)")
+        conn.execute("DELETE FROM admin_attempts WHERE attempted_at < now()-interval '5 minutes'")
+        if conn.execute("SELECT count(*) FROM admin_attempts").fetchone()[0] >= 10:
+            return JSONResponse({"detail":"Try again in five minutes"},status_code=429)
+        row = conn.execute("SELECT password_hash FROM admin_account WHERE id=1").fetchone()
+        valid = False
+        if row:
+            try:
+                valid = password_hasher.verify(row[0],value.password) and hmac.compare_digest(value.username.encode(),b"admin")
+            except VerificationError:
+                pass
+        if not valid:
+            conn.execute("INSERT INTO admin_attempts DEFAULT VALUES")
+            return JSONResponse({"detail":"Invalid credentials"},status_code=401)
+        conn.execute("DELETE FROM admin_attempts")
+        conn.execute("DELETE FROM admin_sessions WHERE expires_at<=now()")
+        token = secrets.token_urlsafe(32)
+        conn.execute("INSERT INTO admin_sessions(token_hash,expires_at) VALUES (%s,now()+interval '8 hours')",(token_digest(token),))
+    response = JSONResponse({"ok":True})
+    response.set_cookie(ADMIN_COOKIE,token,max_age=28800,secure=True,httponly=True,samesite="strict",path="/")
+    return response
+
+@app.post("/api/auth/logout")
+def admin_logout(request: Request):
+    with db() as conn:
+        conn.execute("DELETE FROM admin_sessions WHERE token_hash=%s",(token_digest(request.cookies.get(ADMIN_COOKIE,"")),))
+    response=JSONResponse({"ok":True})
+    response.delete_cookie(ADMIN_COOKIE,path="/",secure=True,httponly=True,samesite="strict")
+    return response
+
+@app.post("/api/auth/password")
+def admin_password(value: PasswordChange):
+    with db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(482017)")
+        row=conn.execute("SELECT password_hash FROM admin_account WHERE id=1").fetchone()
+        try:
+            valid=bool(row and password_hasher.verify(row[0],value.current))
+        except VerificationError:
+            valid=False
+        if not valid:
+            raise HTTPException(403,"Invalid current password")
+        conn.execute("UPDATE admin_account SET password_hash=%s WHERE id=1",(password_hasher.hash(value.replacement),))
+        conn.execute("DELETE FROM admin_sessions")
+    return {"ok":True}
+
 @app.on_event('startup')
 def migrate_reset():
     with db() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS admin_account (id integer PRIMARY KEY CHECK(id=1), password_hash text NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS admin_sessions (token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS admin_attempts (attempted_at timestamptz NOT NULL DEFAULT now())")
+        conn.execute("SELECT pg_advisory_xact_lock(482017)")
+        if not conn.execute("SELECT 1 FROM admin_account WHERE id=1").fetchone():
+            initial=os.environ.get("DINING_ADMIN_PASSWORD","")
+            if not initial:
+                raise RuntimeError("Admin bootstrap password required")
+            conn.execute("INSERT INTO admin_account VALUES (1,%s)",(password_hasher.hash(initial),))
         conn.execute("CREATE TABLE IF NOT EXISTS collection_settings (id integer PRIMARY KEY CHECK(id=1), cutoff text NOT NULL)")
         conn.execute("INSERT INTO collection_settings VALUES (1,'18:30') ON CONFLICT DO NOTHING")
         conn.execute("ALTER TABLE collection_settings ADD COLUMN IF NOT EXISTS confirmation_sound boolean NOT NULL DEFAULT false")
