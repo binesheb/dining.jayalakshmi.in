@@ -130,3 +130,5 @@ Actual consumption events, counts, employee-level consumption, and request-versu
 
 ## DIN-UX-026 — Unified management distribution bars
 Existing distribution bars show green matched consumption, blue remaining requests, orange excess, neutral unused track. Shared scale is max of valid same-date PVM attendance and all observed request/consumption totals, minimum 1; explicit attendance and scale labels. Consumption unavailable shown as unknown, not zero. Prototype counts are unscoped and anonymous. Separate consumption report removed; kiosk/vendor files unchanged. Four segment arithmetic tests and JS syntax passed; browser rendering and live integration pending. Vendor confidentiality still requires server-side authorization (DIN-SEC-001).
+
+DIN-UX-026 refinement: each existing bar label is Consumed / Requested / Total considered. Total considered is valid same-date recorded PVM attendance, not the expanded visual scale or total workforce; unavailable values display an em dash. JS syntax passed; live rendering pending.
