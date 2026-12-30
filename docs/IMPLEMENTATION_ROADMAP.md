@@ -219,3 +219,7 @@ Reuse original meal card markup, separate dated menus, responsive lanes, content
 
 ## DIN-INFO-001 — Dashboard infographics
 Approved and implemented: meal requirement doughnut, consumption-to-requirement ratios (not individual fulfillment), attendance location coverage, existing showroom comparison, previous-day absolute changes and scoped hourly request-record activity by actual IST submission date/hour. Hourly endpoint uses existing attributed submissions and reset semantics; no schema change. Missing values remain unavailable. Existing navigation retained. Source readback pending runtime, authorization, PostgreSQL and browser acceptance; production deployment not performed.
+
+
+## DIN-ANA-001 — Approved analytics catalogue
+See [Master analytics catalogue](DIN-ANA-001.md): 57 metrics across attendance, requirements, consumption, history, forecasting, menus and operations. Documentation approved; implementation and role visibility deferred. Next gate: verify source contracts, completeness and formulas; then separately approve visibility and placement. Preserve approved UI; responsive visual and regression verification required before release.
