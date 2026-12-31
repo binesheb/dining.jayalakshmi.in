@@ -122,6 +122,10 @@ async def admin_guard(request, call_next):
     if portal and not await run_in_threadpool(portal_enabled,portal):
         return portal_disabled_response(page=not scoped)
     public = (method,path) in PUBLIC_ROUTES or (portal in ("kiosk","employee","vendor") and (method=="GET" or (scoped and portal in ("kiosk","employee") and method=="POST")))
+    if scoped and portal=="vendor" and method=="PUT" and target=="/api/menu":
+        if request.headers.get("origin") != ADMIN_ORIGIN:
+            return JSONResponse({"detail":"Invalid request origin"}, status_code=403)
+        public=True
     if not public:
         if not (await run_in_threadpool(authenticated, request) or (scoped and portal=="vendor" and method=="PUT" and target=="/api/menu" and await run_in_threadpool(vendor_menu_authenticated,request))):
             if method == "GET" and path in ("/", "/admin", "/hr"):
