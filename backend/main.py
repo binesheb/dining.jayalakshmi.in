@@ -209,9 +209,7 @@ HR_COOKIE = "dining_hr"
 
 def hr_identity(request):
     token=request.cookies.get(HR_COOKIE,"")
-    if not token:
-        return "PVM"  # Legacy kiosk currently serves PVM only.
-    if len(token)>128:
+    if not token or len(token)>128:
         return None
     with db() as conn:
         return conn.execute("SELECT a.username,a.showrooms FROM hr_sessions s JOIN hr_accounts a ON a.username=s.username WHERE s.token_hash=%s AND s.expires_at>now() AND a.enabled",(token_digest(token),)).fetchone()
@@ -435,7 +433,9 @@ def verified_showroom(conn,request):
     if getattr(request.state,"submission_portal",None)!="kiosk":
         return None
     token=request.cookies.get("dining_kiosk","")
-    if not token or len(token)>128:
+    if not token:
+        return "PVM"  # Current unpaired kiosk serves PVM only.
+    if len(token)>128:
         return None
     row=conn.execute("SELECT showroom FROM kiosk_credentials WHERE token_hash=%s AND enabled AND paired FOR SHARE",(token_digest(token),)).fetchone()
     return row[0] if row else None
