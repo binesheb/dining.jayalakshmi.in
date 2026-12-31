@@ -205,7 +205,9 @@ HR_COOKIE = "dining_hr"
 
 def hr_identity(request):
     token=request.cookies.get(HR_COOKIE,"")
-    if not token or len(token)>128:
+    if not token:
+        return "PVM"  # Legacy kiosk currently serves PVM only.
+    if len(token)>128:
         return None
     with db() as conn:
         return conn.execute("SELECT a.username,a.showrooms FROM hr_sessions s JOIN hr_accounts a ON a.username=s.username WHERE s.token_hash=%s AND s.expires_at>now() AND a.enabled",(token_digest(token),)).fetchone()
@@ -355,15 +357,16 @@ def showroom_overview(day: Date,showroom: str="*"):
     scope=codes if showroom=="*" else [showroom]
     attendance=attendance_all(str(day))
     live=attendance.get("date")==str(day) and attendance.get("status")=="live" and not attendance.get("stale",True)
+    legacy_pvm = day == today() and "PVM" in scope
     with db() as conn:
-        requests=conn.execute("SELECT showroom,count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner) FROM submissions WHERE meal_date=%s AND showroom=ANY(%s) AND created_at>COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s),'-infinity'::timestamptz) GROUP BY showroom",(day,scope,day)).fetchall()
-        consumed=conn.execute("SELECT showroom,meal,count(*) FROM meal_consumption WHERE service_date=%s AND showroom=ANY(%s) GROUP BY showroom,meal",(day,scope)).fetchall()
+        requests=conn.execute("SELECT COALESCE(showroom,'PVM'),count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner) FROM submissions WHERE meal_date=%s AND (showroom=ANY(%s) OR (%s AND showroom IS NULL)) AND created_at>COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s),'-infinity'::timestamptz) GROUP BY COALESCE(showroom,'PVM')",(day,scope,legacy_pvm,day)).fetchall()
+        consumed=conn.execute("SELECT COALESCE(showroom,'PVM'),meal,count(*) FROM meal_consumption WHERE service_date=%s AND (showroom=ANY(%s) OR (%s AND showroom IS NULL)) GROUP BY COALESCE(showroom,'PVM'),meal",(day,scope,legacy_pvm)).fetchall()
         unassigned=conn.execute("SELECT (SELECT count(*) FROM submissions WHERE meal_date=%s AND showroom IS NULL),(SELECT count(*) FROM meal_consumption WHERE service_date=%s AND showroom IS NULL)",(day,day)).fetchone()
     req={r[0]:dict(zip(MENU_FIELDS,r[1:])) for r in requests}
     con={}
     for code,meal,n in consumed:
         con.setdefault(code,dict.fromkeys(MENU_FIELDS,0))[meal]=n
-    return {"date":str(day),"showrooms":[dict(r,attendance=attendance.get("counts",{}).get(r["code"]) if live else None,requested=req.get(r["code"]),consumed=con.get(r["code"])) for r in registry if r["code"] in scope],"unassigned":{"request_records":unassigned[0],"consumption_records":unassigned[1]} if showroom=="*" else None}
+    return {"date":str(day),"showrooms":[dict(r,attendance=attendance.get("counts",{}).get(r["code"]) if live else None,requested=req.get(r["code"]),consumed=con.get(r["code"])) for r in registry if r["code"] in scope],"legacy_pvm_included":legacy_pvm and bool(unassigned[0] or unassigned[1]),"unassigned":{"request_records":unassigned[0],"consumption_records":unassigned[1]} if showroom=="*" else None}
 
 @app.get("/api/admin/dashboard-activity")
 def dashboard_activity(day: Date, showroom: str="*"):
