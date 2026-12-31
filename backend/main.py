@@ -487,12 +487,13 @@ def hr_meals(request: Request,day: Date,showroom: str="*"):
     if showroom!="*" and showroom not in allowed:
         raise HTTPException(403,"Showroom not assigned")
     scope=allowed if showroom=="*" else [showroom]
+    legacy_pvm = day == today() and "PVM" in scope
     with db() as conn:
-        row=conn.execute("SELECT count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner) FROM submissions WHERE meal_date=%s AND showroom=ANY(%s) AND created_at>COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s),'-infinity'::timestamptz)",(day,scope,day)).fetchone()
-        consumed=dict(conn.execute("SELECT meal,count(*) FROM meal_consumption WHERE service_date=%s AND showroom=ANY(%s) GROUP BY meal",(day,scope)).fetchall())
-        events=conn.execute("SELECT created_at,showroom,breakfast,lunch,evening_snacks,dinner FROM submissions WHERE meal_date=%s AND showroom=ANY(%s) ORDER BY created_at DESC LIMIT 100",(day,scope)).fetchall()
-        coverage=conn.execute("SELECT EXISTS(SELECT 1 FROM submissions WHERE meal_date=%s AND showroom=ANY(%s)), EXISTS(SELECT 1 FROM meal_consumption WHERE service_date=%s AND showroom=ANY(%s))",(day,scope,day,scope)).fetchone()
-    return {"date":str(day),"showroom":showroom,"requested":dict(zip(MENU_FIELDS,row)) if coverage[0] else None,"consumed":{k:consumed.get(k,0) for k in MENU_FIELDS} if coverage[1] else None,"events":[{"time":e[0].isoformat(),"showroom":e[1],"meals":[k for k,v in zip(MENU_FIELDS,e[2:]) if v]} for e in events],"partial":True}
+        row=conn.execute("SELECT count(*) FILTER (WHERE breakfast),count(*) FILTER (WHERE lunch),count(*) FILTER (WHERE evening_snacks),count(*) FILTER (WHERE dinner) FROM submissions WHERE meal_date=%s AND (showroom=ANY(%s) OR (%s AND showroom IS NULL)) AND created_at>COALESCE((SELECT reset_at FROM counter_resets WHERE meal_date=%s),'-infinity'::timestamptz)",(day,scope,legacy_pvm,day)).fetchone()
+        consumed=dict(conn.execute("SELECT meal,count(*) FROM meal_consumption WHERE service_date=%s AND (showroom=ANY(%s) OR (%s AND showroom IS NULL)) GROUP BY meal",(day,scope,legacy_pvm)).fetchall())
+        events=conn.execute("SELECT created_at,COALESCE(showroom,'PVM'),breakfast,lunch,evening_snacks,dinner FROM submissions WHERE meal_date=%s AND (showroom=ANY(%s) OR (%s AND showroom IS NULL)) ORDER BY created_at DESC LIMIT 100",(day,scope,legacy_pvm)).fetchall()
+        coverage=conn.execute("SELECT EXISTS(SELECT 1 FROM submissions WHERE meal_date=%s AND (showroom=ANY(%s) OR (%s AND showroom IS NULL))), EXISTS(SELECT 1 FROM meal_consumption WHERE service_date=%s AND (showroom=ANY(%s) OR (%s AND showroom IS NULL)))",(day,scope,legacy_pvm,day,scope,legacy_pvm)).fetchone()
+    return {"date":str(day),"showroom":showroom,"requested":dict(zip(MENU_FIELDS,row)) if coverage[0] else None,"consumed":{k:consumed.get(k,0) for k in MENU_FIELDS} if coverage[1] else None,"events":[{"time":e[0].isoformat(),"showroom":e[1],"meals":[k for k,v in zip(MENU_FIELDS,e[2:]) if v]} for e in events],"partial":True,"legacy_pvm_included":legacy_pvm}
 
 @app.on_event('startup')
 def migrate_reset():
